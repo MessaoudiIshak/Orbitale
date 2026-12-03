@@ -1,0 +1,9 @@
+$ npx --yes @stoplight/spectral-cli@6 lint openapi.yaml
+No results with a severity of 'hint' or higher found!
+
+$ ./scripts/test-regles-maison.sh   # ajoute temporairement /v1/createEvent, /v1/orders/{id}/getTickets et /v1/settings
+openapi.yaml
+ 377:19  error  orbitale-pas-de-verbe         Le chemin /v1/createEvent contient un verbe : utilise un nom de ressource et la méthode HTTP             paths./v1/createEvent
+ 385:30  error  orbitale-pas-de-verbe         Le chemin /v1/orders/{id}/getTickets contient un verbe : utilise un nom de ressource et la méthode HTTP  paths./v1/orders/{id}/getTickets
+ 387:17  error  orbitale-parametre-chemin-id  Le paramètre de chemin « id » doit se terminer par Id                                                    paths./v1/orders/{id}/getTickets.parameters[0].name
+✖ 3 problems (3 errors, 0 warnings, 0 infos, 0 hints)

@@ -1,0 +1,627 @@
+# Contrat OpenAPI 3.1 de l'API Orbitale (TP S2 – Design-first).
+# Auteur : MESSAOUDI Ishak
+# Vérification : npx --yes @stoplight/spectral-cli@6 lint openapi.yaml
+# Mock         : npx --yes @stoplight/prism-cli@5 mock openapi.yaml -p 4010
+openapi: 3.1.0
+info:
+  title: API Orbitale
+  version: 1.0.0
+  summary: Billetterie d'événements
+  description: |
+    API REST de la plateforme Orbitale : catalogue d'événements, commandes et billets.
+
+    Conventions :
+    - les montants sont des entiers en **centimes** (3900 = 39,00 €) ;
+    - les dates sont au format ISO 8601 (UTC) ;
+    - les erreurs suivent la RFC 9457 (`application/problem+json`) ;
+    - les schémas d'écriture (`*Create`, `*Patch`) refusent tout champ inconnu
+      (`additionalProperties: false`) et les champs calculés par le serveur sont en `readOnly`.
+  contact:
+    name: Équipe API Orbitale
+    email: api@orbitale.test
+servers:
+  - url: http://localhost:3000
+    description: Développement local
+  - url: http://localhost:4010
+    description: Mock Prism
+tags:
+  - name: Événements
+    description: Catalogue des événements
+  - name: Commandes
+    description: Achat de billets pour un événement
+  - name: Billets
+    description: Billets émis par une commande et contrôle à l'entrée
+
+paths:
+  /v1/events:
+    get:
+      tags: [Événements]
+      operationId: listEvents
+      summary: Lister les événements
+      parameters:
+        - $ref: '#/components/parameters/StatusFilter'
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Offset'
+      responses:
+        '200':
+          description: La liste des événements
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/EventList' }
+              example:
+                data:
+                  - id: 6f1c2b8e-4f3a-4e8b-9a51-2d7c0f9e1a23
+                    title: Nuit électro
+                    description: null
+                    venue: Le Zénith, Paris
+                    startsAt: '2027-03-19T20:00:00.000Z'
+                    capacity: 6000
+                    remaining: 5874
+                    price: 3900
+                    currency: EUR
+                    status: published
+                    createdAt: '2026-11-20T10:00:00.000Z'
+                    updatedAt: '2026-11-20T10:00:00.000Z'
+                  - id: 0b7d4e2a-91c3-4f58-8e6a-3c5f1d9b7a40
+                    title: Jazz au parc
+                    description: Concert en plein air, places assises.
+                    venue: Parc de la Tête d'Or, Lyon
+                    startsAt: '2027-06-21T19:30:00.000Z'
+                    capacity: 800
+                    remaining: 800
+                    price: 2500
+                    currency: EUR
+                    status: published
+                    createdAt: '2026-12-01T09:15:00.000Z'
+                    updatedAt: '2026-12-02T14:40:00.000Z'
+        '400': { $ref: '#/components/responses/BadRequest' }
+    post:
+      tags: [Événements]
+      operationId: createEvent
+      summary: Créer un événement
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/EventCreate' }
+            example:
+              title: Nuit électro
+              venue: Le Zénith, Paris
+              startsAt: '2027-03-19T20:00:00.000Z'
+              capacity: 6000
+              price: 3900
+              status: published
+      responses:
+        '201':
+          description: Événement créé
+          headers:
+            Location: { $ref: '#/components/headers/Location' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Event' }
+              example:
+                id: 6f1c2b8e-4f3a-4e8b-9a51-2d7c0f9e1a23
+                title: Nuit électro
+                description: null
+                venue: Le Zénith, Paris
+                startsAt: '2027-03-19T20:00:00.000Z'
+                capacity: 6000
+                remaining: 6000
+                price: 3900
+                currency: EUR
+                status: published
+                createdAt: '2026-11-20T10:00:00.000Z'
+                updatedAt: '2026-11-20T10:00:00.000Z'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '422': { $ref: '#/components/responses/Validation' }
+
+  /v1/events/{eventId}:
+    parameters:
+      - $ref: '#/components/parameters/EventId'
+    get:
+      tags: [Événements]
+      operationId: getEvent
+      summary: Lire un événement
+      responses:
+        '200':
+          description: L'événement demandé
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Event' }
+              example:
+                id: 6f1c2b8e-4f3a-4e8b-9a51-2d7c0f9e1a23
+                title: Nuit électro
+                description: null
+                venue: Le Zénith, Paris
+                startsAt: '2027-03-19T20:00:00.000Z'
+                capacity: 6000
+                remaining: 5874
+                price: 3900
+                currency: EUR
+                status: published
+                createdAt: '2026-11-20T10:00:00.000Z'
+                updatedAt: '2026-11-20T10:00:00.000Z'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      tags: [Événements]
+      operationId: updateEvent
+      summary: Modifier partiellement un événement
+      description: |
+        Seuls les champs envoyés sont modifiés. Passer `status` à `cancelled` annule l'événement.
+        Erreur 409 si l'événement est déjà annulé ou si la nouvelle capacité est inférieure
+        au nombre de billets déjà vendus.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/EventPatch' }
+            example:
+              price: 4500
+              venue: Accor Arena, Paris
+      responses:
+        '200':
+          description: L'événement modifié
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Event' }
+              example:
+                id: 6f1c2b8e-4f3a-4e8b-9a51-2d7c0f9e1a23
+                title: Nuit électro
+                description: null
+                venue: Accor Arena, Paris
+                startsAt: '2027-03-19T20:00:00.000Z'
+                capacity: 6000
+                remaining: 5874
+                price: 4500
+                currency: EUR
+                status: published
+                createdAt: '2026-11-20T10:00:00.000Z'
+                updatedAt: '2026-12-10T08:30:00.000Z'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Validation' }
+    delete:
+      tags: [Événements]
+      operationId: deleteEvent
+      summary: Supprimer un événement
+      description: |
+        Supprime un événement pour lequel aucun billet n'a été vendu.
+        S'il existe des commandes, la suppression est refusée (409) : il faut l'annuler
+        avec un PATCH `status: cancelled`.
+      responses:
+        '204':
+          description: Événement supprimé (pas de contenu)
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /v1/orders:
+    post:
+      tags: [Commandes]
+      operationId: createOrder
+      summary: Passer une commande
+      description: |
+        Réserve `quantity` billets pour un événement publié et émet les billets.
+        Erreurs métier :
+        - 404 si l'événement n'existe pas ;
+        - 409 si l'événement est complet (places restantes insuffisantes), annulé ou non publié ;
+        - 422 si le corps ne respecte pas `OrderCreate`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/OrderCreate' }
+            example:
+              eventId: 6f1c2b8e-4f3a-4e8b-9a51-2d7c0f9e1a23
+              quantity: 2
+              buyerEmail: camille@example.com
+      responses:
+        '201':
+          description: Commande créée, billets émis
+          headers:
+            Location: { $ref: '#/components/headers/OrderLocation' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Order' }
+              example:
+                id: 9a3e5c71-2b8d-4f0e-a6c4-7d1b3e5f9c82
+                eventId: 6f1c2b8e-4f3a-4e8b-9a51-2d7c0f9e1a23
+                quantity: 2
+                buyerEmail: camille@example.com
+                total: 7800
+                currency: EUR
+                status: confirmed
+                tickets:
+                  - id: c41e8a2f-6b3d-4e9a-8f17-5a2c9d0b3e61
+                    orderId: 9a3e5c71-2b8d-4f0e-a6c4-7d1b3e5f9c82
+                    eventId: 6f1c2b8e-4f3a-4e8b-9a51-2d7c0f9e1a23
+                    code: ORB-3F9A1C7B2E4D
+                    status: valid
+                    usedAt: null
+                  - id: d52f9b30-7c4e-4fab-9028-6b3d0e1c4f72
+                    orderId: 9a3e5c71-2b8d-4f0e-a6c4-7d1b3e5f9c82
+                    eventId: 6f1c2b8e-4f3a-4e8b-9a51-2d7c0f9e1a23
+                    code: ORB-A07C5E91D3B8
+                    status: valid
+                    usedAt: null
+                createdAt: '2026-12-10T09:00:00.000Z'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Validation' }
+
+  /v1/orders/{orderId}:
+    parameters:
+      - $ref: '#/components/parameters/OrderId'
+    get:
+      tags: [Commandes]
+      operationId: getOrder
+      summary: Lire une commande
+      responses:
+        '200':
+          description: La commande demandée, avec ses billets
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Order' }
+              example:
+                id: 9a3e5c71-2b8d-4f0e-a6c4-7d1b3e5f9c82
+                eventId: 6f1c2b8e-4f3a-4e8b-9a51-2d7c0f9e1a23
+                quantity: 2
+                buyerEmail: camille@example.com
+                total: 7800
+                currency: EUR
+                status: confirmed
+                tickets:
+                  - id: c41e8a2f-6b3d-4e9a-8f17-5a2c9d0b3e61
+                    orderId: 9a3e5c71-2b8d-4f0e-a6c4-7d1b3e5f9c82
+                    eventId: 6f1c2b8e-4f3a-4e8b-9a51-2d7c0f9e1a23
+                    code: ORB-3F9A1C7B2E4D
+                    status: used
+                    usedAt: '2027-03-19T19:42:10.000Z'
+                  - id: d52f9b30-7c4e-4fab-9028-6b3d0e1c4f72
+                    orderId: 9a3e5c71-2b8d-4f0e-a6c4-7d1b3e5f9c82
+                    eventId: 6f1c2b8e-4f3a-4e8b-9a51-2d7c0f9e1a23
+                    code: ORB-A07C5E91D3B8
+                    status: valid
+                    usedAt: null
+                createdAt: '2026-12-10T09:00:00.000Z'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /v1/orders/{orderId}/tickets:
+    parameters:
+      - $ref: '#/components/parameters/OrderId'
+    get:
+      tags: [Billets]
+      operationId: listOrderTickets
+      summary: Lister les billets d'une commande
+      responses:
+        '200':
+          description: Les billets de la commande
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TicketList' }
+              example:
+                data:
+                  - id: c41e8a2f-6b3d-4e9a-8f17-5a2c9d0b3e61
+                    orderId: 9a3e5c71-2b8d-4f0e-a6c4-7d1b3e5f9c82
+                    eventId: 6f1c2b8e-4f3a-4e8b-9a51-2d7c0f9e1a23
+                    code: ORB-3F9A1C7B2E4D
+                    status: valid
+                    usedAt: null
+                  - id: d52f9b30-7c4e-4fab-9028-6b3d0e1c4f72
+                    orderId: 9a3e5c71-2b8d-4f0e-a6c4-7d1b3e5f9c82
+                    eventId: 6f1c2b8e-4f3a-4e8b-9a51-2d7c0f9e1a23
+                    code: ORB-A07C5E91D3B8
+                    status: valid
+                    usedAt: null
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /v1/tickets/{ticketId}:
+    parameters:
+      - $ref: '#/components/parameters/TicketId'
+    get:
+      tags: [Billets]
+      operationId: getTicket
+      summary: Lire un billet
+      responses:
+        '200':
+          description: Le billet demandé
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Ticket' }
+              example:
+                id: c41e8a2f-6b3d-4e9a-8f17-5a2c9d0b3e61
+                orderId: 9a3e5c71-2b8d-4f0e-a6c4-7d1b3e5f9c82
+                eventId: 6f1c2b8e-4f3a-4e8b-9a51-2d7c0f9e1a23
+                code: ORB-3F9A1C7B2E4D
+                status: valid
+                usedAt: null
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      tags: [Billets]
+      operationId: updateTicket
+      summary: Composter ou annuler un billet
+      description: |
+        Contrôle à l'entrée : `status: used` composte le billet (le serveur renseigne `usedAt`).
+        `status: cancelled` l'annule. Erreur 409 si le billet est déjà utilisé ou annulé.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TicketPatch' }
+            example:
+              status: used
+      responses:
+        '200':
+          description: Le billet modifié
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Ticket' }
+              example:
+                id: c41e8a2f-6b3d-4e9a-8f17-5a2c9d0b3e61
+                orderId: 9a3e5c71-2b8d-4f0e-a6c4-7d1b3e5f9c82
+                eventId: 6f1c2b8e-4f3a-4e8b-9a51-2d7c0f9e1a23
+                code: ORB-3F9A1C7B2E4D
+                status: used
+                usedAt: '2027-03-19T19:42:10.000Z'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Validation' }
+
+components:
+  parameters:
+    EventId:
+      name: eventId
+      in: path
+      required: true
+      description: Identifiant de l'événement
+      schema: { type: string, format: uuid }
+    OrderId:
+      name: orderId
+      in: path
+      required: true
+      description: Identifiant de la commande
+      schema: { type: string, format: uuid }
+    TicketId:
+      name: ticketId
+      in: path
+      required: true
+      description: Identifiant du billet
+      schema: { type: string, format: uuid }
+    StatusFilter:
+      name: status
+      in: query
+      required: false
+      description: Ne renvoyer que les événements dans ce statut
+      schema: { type: string, enum: [draft, published, cancelled] }
+    Limit:
+      name: limit
+      in: query
+      required: false
+      description: Nombre maximal d'éléments renvoyés
+      schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+    Offset:
+      name: offset
+      in: query
+      required: false
+      description: Nombre d'éléments à sauter (pagination)
+      schema: { type: integer, minimum: 0, default: 0 }
+
+  responses:
+    BadRequest:
+      description: Requête mal formée (JSON illisible, paramètre de chemin ou de requête invalide)
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+          example:
+            type: https://api.orbitale.test/problems/bad-request
+            title: Requête invalide
+            status: 400
+            detail: Le corps de la requête n'est pas un JSON valide
+            instance: /v1/events
+    NotFound:
+      description: Ressource introuvable
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+          example:
+            type: https://api.orbitale.test/problems/not-found
+            title: Ressource introuvable
+            status: 404
+            detail: Événement introuvable
+            instance: /v1/events/6f1c2b8e-4f3a-4e8b-9a51-2d7c0f9e1a23
+    Conflict:
+      description: L'opération entre en conflit avec l'état de la ressource (événement complet, déjà annulé, billet déjà utilisé...)
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+          example:
+            type: https://api.orbitale.test/problems/event-sold-out
+            title: Événement complet
+            status: 409
+            detail: Il reste 1 place, 2 demandées
+            instance: /v1/orders
+    Validation:
+      description: Le corps ne respecte pas le contrat
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/ValidationProblem' }
+          example:
+            type: https://api.orbitale.test/problems/validation
+            title: Données invalides
+            status: 422
+            detail: 2 champs ne respectent pas le contrat
+            instance: /v1/events
+            errors:
+              - field: title
+                message: doit contenir au moins 3 caractères
+              - field: capacity
+                message: est obligatoire
+
+  headers:
+    Location:
+      description: URI de la ressource créée
+      schema: { type: string, example: /v1/events/6f1c2b8e-4f3a-4e8b-9a51-2d7c0f9e1a23 }
+    OrderLocation:
+      description: URI de la commande créée
+      schema: { type: string, example: /v1/orders/9a3e5c71-2b8d-4f0e-a6c4-7d1b3e5f9c82 }
+
+  schemas:
+    Problem:
+      type: object
+      description: Erreur au format RFC 9457
+      required: [type, title, status]
+      properties:
+        type: { type: string, format: uri, example: 'https://api.orbitale.test/problems/not-found' }
+        title: { type: string, example: Ressource introuvable }
+        status: { type: integer, example: 404 }
+        detail: { type: string, example: Événement introuvable }
+        instance: { type: string, example: /v1/events/6f1c2b8e-4f3a-4e8b-9a51-2d7c0f9e1a23 }
+
+    ValidationProblem:
+      description: Erreur de validation (RFC 9457) détaillée champ par champ
+      allOf:
+        - $ref: '#/components/schemas/Problem'
+        - type: object
+          required: [errors]
+          properties:
+            errors:
+              type: array
+              minItems: 1
+              items:
+                title: FieldError
+                type: object
+                required: [field, message]
+                properties:
+                  field: { type: string, description: Nom du champ en erreur, example: title }
+                  message: { type: string, description: Explication lisible, example: doit contenir au moins 3 caractères }
+
+    # ---------- Événements ----------
+    Event:
+      type: object
+      description: Représentation d'un événement renvoyée par l'API (lecture)
+      required: [id, title, venue, startsAt, capacity, remaining, price, currency, status, createdAt, updatedAt]
+      properties:
+        id: { type: string, format: uuid, readOnly: true }
+        title: { type: string, minLength: 3, maxLength: 120 }
+        description: { type: [string, 'null'], maxLength: 2000 }
+        venue: { type: string, minLength: 2, maxLength: 120 }
+        startsAt: { type: string, format: date-time }
+        capacity: { type: integer, minimum: 1, maximum: 100000 }
+        remaining: { type: integer, minimum: 0, readOnly: true, description: Places encore disponibles }
+        price: { type: integer, minimum: 0, description: Prix en centimes (3900 = 39,00 €) }
+        currency: { type: string, enum: [EUR] }
+        status: { type: string, enum: [draft, published, cancelled] }
+        createdAt: { type: string, format: date-time, readOnly: true }
+        updatedAt: { type: string, format: date-time, readOnly: true }
+
+    EventList:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: array
+          items: { $ref: '#/components/schemas/Event' }
+
+    EventCreate:
+      type: object
+      description: Ce que le client envoie pour créer un événement (sans id, remaining ni dates techniques)
+      additionalProperties: false
+      required: [title, venue, startsAt, capacity, price]
+      properties:
+        title: { type: string, minLength: 3, maxLength: 120 }
+        description: { type: [string, 'null'], maxLength: 2000 }
+        venue: { type: string, minLength: 2, maxLength: 120 }
+        startsAt: { type: string, format: date-time }
+        capacity: { type: integer, minimum: 1, maximum: 100000 }
+        price: { type: integer, minimum: 0, description: Prix en centimes }
+        currency: { type: string, enum: [EUR], default: EUR }
+        status: { type: string, enum: [draft, published], default: draft }
+
+    EventPatch:
+      type: object
+      description: Ce que le client envoie pour modifier un événement (au moins un champ)
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        title: { type: string, minLength: 3, maxLength: 120 }
+        description: { type: [string, 'null'], maxLength: 2000 }
+        venue: { type: string, minLength: 2, maxLength: 120 }
+        startsAt: { type: string, format: date-time }
+        capacity: { type: integer, minimum: 1, maximum: 100000 }
+        price: { type: integer, minimum: 0, description: Prix en centimes }
+        currency: { type: string, enum: [EUR] }
+        status: { type: string, enum: [draft, published, cancelled] }
+
+    # ---------- Commandes ----------
+    OrderCreate:
+      type: object
+      description: Ce que le client envoie pour passer une commande
+      additionalProperties: false
+      required: [eventId, quantity, buyerEmail]
+      properties:
+        eventId: { type: string, format: uuid }
+        quantity: { type: integer, minimum: 1, maximum: 10, description: Nombre de billets (1 à 10) }
+        buyerEmail: { type: string, format: email, maxLength: 254 }
+
+    Order:
+      type: object
+      description: Une commande et les billets qu'elle a produits
+      required: [id, eventId, quantity, buyerEmail, total, currency, status, tickets, createdAt]
+      properties:
+        id: { type: string, format: uuid, readOnly: true }
+        eventId: { type: string, format: uuid }
+        quantity: { type: integer, minimum: 1, maximum: 10 }
+        buyerEmail: { type: string, format: email }
+        total: { type: integer, minimum: 0, readOnly: true, description: Montant total en centimes (quantity × price) }
+        currency: { type: string, enum: [EUR], readOnly: true }
+        status: { type: string, enum: [confirmed, cancelled], readOnly: true }
+        tickets:
+          type: array
+          readOnly: true
+          items: { $ref: '#/components/schemas/Ticket' }
+        createdAt: { type: string, format: date-time, readOnly: true }
+
+    # ---------- Billets ----------
+    Ticket:
+      type: object
+      description: Un billet nominatif émis par une commande
+      required: [id, orderId, eventId, code, status, usedAt]
+      properties:
+        id: { type: string, format: uuid, readOnly: true }
+        orderId: { type: string, format: uuid, readOnly: true }
+        eventId: { type: string, format: uuid, readOnly: true }
+        code:
+          type: string
+          readOnly: true
+          pattern: '^ORB-[0-9A-F]{12}$'
+          description: Code à scanner, ORB- suivi de 12 caractères hexadécimaux majuscules
+          example: ORB-3F9A1C7B2E4D
+        status: { type: string, enum: [valid, used, cancelled] }
+        usedAt:
+          type: [string, 'null']
+          format: date-time
+          readOnly: true
+          description: Date de compostage, null tant que le billet n'a pas été utilisé
+
+    TicketList:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: array
+          items: { $ref: '#/components/schemas/Ticket' }
+
+    TicketPatch:
+      type: object
+      description: Ce que le client envoie pour composter ou annuler un billet
+      additionalProperties: false
+      required: [status]
+      properties:
+        status: { type: string, enum: [used, cancelled] }
