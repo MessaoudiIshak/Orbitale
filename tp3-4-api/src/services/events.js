@@ -1,8 +1,23 @@
 // Couche service : les règles métier des événements, sans rien savoir d'Express ni de HTTP.
 import { randomUUID } from 'node:crypto';
-import { notFound } from '../errors.js';
+import { notFound, conflict } from '../errors.js';
 
 const now = () => new Date().toISOString();
+const toUtc = (iso) => new Date(iso).toISOString(); // « 2027-03-19T21:00:00+01:00 » → « 2027-03-19T20:00:00.000Z »
+
+// Table de correspondance champ du contrat → colonne en base.
+// La requête UPDATE est construite à partir de cette table, jamais à partir des clés reçues :
+// un champ absent de la table ne peut pas atteindre le SQL.
+const PATCHABLE = {
+  title: { column: 'title' },
+  description: { column: 'description' },
+  venue: { column: 'venue' },
+  startsAt: { column: 'starts_at', convert: toUtc },
+  capacity: { column: 'capacity' },
+  price: { column: 'price_cents' },
+  currency: { column: 'currency' },
+  status: { column: 'status' },
+};
 
 // Représentation exposée par l'API (contrat) ≠ ligne en base (snake_case, colonnes internes)
 export function toEvent(ev) {
@@ -34,23 +49,75 @@ export function eventsService(db) {
       return ev;
     },
 
-    // TODO (étape 2) : insérer l'événement et le renvoyer.
-    // Génère l'id avec randomUUID(), normalise startsAt avec new Date(...).toISOString(),
-    // remplis created_at et updated_at avec now().
     async create(input) {
-      void randomUUID;
-      void now;
-      throw new Error('create : à implémenter');
+      const id = randomUUID();
+      const ts = now();
+      await db.run(
+        `INSERT INTO events (id, title, description, venue, starts_at, capacity, price_cents, currency, status, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          id,
+          input.title,
+          input.description ?? null,
+          input.venue,
+          toUtc(input.startsAt),
+          input.capacity,
+          input.price,
+          input.currency ?? 'EUR',
+          input.status ?? 'draft',
+          ts,
+          ts,
+        ],
+      );
+      return this.get(id); // on renvoie ce qui est réellement en base
     },
 
-    // TODO (étape 3) : modification partielle. Ne mets à jour que les champs reçus.
+    // Modification partielle : seuls les champs reçus sont modifiés.
     async update(id, patch) {
-      throw new Error('update : à implémenter');
+      return db.tx(async (t) => {
+        const ev = await t.get('SELECT * FROM events WHERE id = ?', [id]);
+        if (!ev) throw notFound('Événement');
+
+        // Règle métier : la capacité ne peut pas descendre sous le nombre de billets vendus.
+        if (patch.capacity !== undefined && patch.capacity < ev.sold) {
+          throw conflict(
+            'capacity-below-sold',
+            'Capacité insuffisante',
+            `La capacité (${patch.capacity}) ne peut pas être inférieure aux ${ev.sold} billets déjà vendus`,
+          );
+        }
+
+        const sets = [];
+        const params = [];
+        for (const [field, { column, convert }] of Object.entries(PATCHABLE)) {
+          if (patch[field] === undefined) continue;
+          sets.push(`${column} = ?`);
+          params.push(convert ? convert(patch[field]) : patch[field]);
+        }
+        sets.push('updated_at = ?', 'version = version + 1');
+        params.push(now(), id);
+
+        await t.run(`UPDATE events SET ${sets.join(', ')} WHERE id = ?`, params);
+        return t.get('SELECT * FROM events WHERE id = ?', [id]);
+      });
     },
 
-    // TODO (étape 4) : suppression. Que faire si des billets ont été vendus ?
+    // Suppression : interdite dès qu'une commande existe (billets vendus = historique à conserver).
     async remove(id) {
-      throw new Error('remove : à implémenter');
+      return db.tx(async (t) => {
+        const ev = await t.get('SELECT id FROM events WHERE id = ?', [id]);
+        if (!ev) throw notFound('Événement');
+
+        const { n } = await t.get('SELECT COUNT(*) AS n FROM orders WHERE event_id = ?', [id]);
+        if (n > 0) {
+          throw conflict(
+            'event-has-orders',
+            'Événement non supprimable',
+            `Cet événement a ${n} commande(s) : annule-le (status = cancelled) au lieu de le supprimer`,
+          );
+        }
+        await t.run('DELETE FROM events WHERE id = ?', [id]);
+      });
     },
   };
 }

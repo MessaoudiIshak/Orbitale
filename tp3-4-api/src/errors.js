@@ -21,6 +21,11 @@ export class Problem extends Error {
 
 export const notFound = (what) => new Problem(404, 'not-found', 'Ressource introuvable', `${what} introuvable`);
 
+// Les services lèvent ces erreurs métier sans écrire de code HTTP : la correspondance
+// règle métier → statut est centralisée ici.
+export const conflict = (slug, title, detail) => new Problem(409, slug, title, detail);
+export const unprocessable = (slug, title, detail) => new Problem(422, slug, title, detail);
+
 export function sendProblem(res, req, problem) {
   for (const [k, v] of Object.entries(problem.headers ?? {})) res.set(k, v);
   res

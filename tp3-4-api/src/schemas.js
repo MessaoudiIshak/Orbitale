@@ -8,7 +8,7 @@ const isoDateTime = z.string().datetime({ offset: true, message: 'Date ISO 8601 
 export const EventCreate = z
   .object({
     title: z.string().trim().min(3).max(120),
-    description: z.string().max(2000).optional(),
+    description: z.string().max(2000).nullable().optional(), // contrat : [string, 'null']
     venue: z.string().trim().min(2).max(120),
     startsAt: isoDateTime,
     capacity: z.number().int().min(1).max(100_000),
@@ -18,10 +18,21 @@ export const EventCreate = z
   })
   .strict();
 
-// TODO (étape 3) : schéma de modification partielle.
-// Indice : EventCreate.partial() rend tous les champs optionnels ; pense au statut « cancelled »
-// et refuse un corps vide.
-export const EventPatch = z.object({}).strict();
+// Modification partielle : tous les champs optionnels, « cancelled » autorisé,
+// champs inconnus refusés (.strict()) et corps vide refusé (contrat : minProperties: 1).
+export const EventPatch = z
+  .object({
+    ...EventCreate.shape,
+    status: z.enum(['draft', 'published', 'cancelled']),
+  })
+  .partial()
+  .strict()
+  .refine((patch) => Object.keys(patch).length > 0, { message: 'Au moins un champ à modifier est attendu' });
 
-// TODO (étape 5) : schéma de création de commande { eventId (uuid), quantity (1 à 10), buyerEmail }
-export const OrderCreate = z.object({}).strict();
+export const OrderCreate = z
+  .object({
+    eventId: z.uuid({ message: 'Identifiant UUID attendu' }),
+    quantity: z.number().int().min(1).max(10),
+    buyerEmail: z.email({ message: 'Adresse e-mail attendue' }).max(254),
+  })
+  .strict();
