@@ -39,3 +39,18 @@ CREATE TABLE IF NOT EXISTS tickets (
   status   TEXT NOT NULL DEFAULT 'valid',
   used_at  TEXT
 );
+
+-- S4 : réponses mémorisées pour rejouer un POST /v1/orders envoyé deux fois (Idempotency-Key).
+-- Une clé est unique dans son périmètre (l'e-mail de l'acheteur pour l'instant).
+CREATE TABLE IF NOT EXISTS idempotency_keys (
+  key              TEXT NOT NULL,
+  scope            TEXT NOT NULL,
+  request_hash     TEXT NOT NULL,                       -- empreinte SHA-256 du corps
+  status           TEXT NOT NULL DEFAULT 'processing',  -- processing | completed
+  response_status  INTEGER,
+  response_headers TEXT,                                -- JSON
+  response_body    TEXT,                                -- JSON
+  created_at       TEXT NOT NULL,
+  PRIMARY KEY (scope, key)
+);
+CREATE INDEX IF NOT EXISTS idx_idempotency_created ON idempotency_keys (created_at);

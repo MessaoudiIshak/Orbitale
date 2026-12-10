@@ -1,19 +1,33 @@
 // Routes des commandes et billets : traduit HTTP <-> appels de service. Aucune règle métier ici.
 import { Router } from 'express';
 import { validateBody } from '../middleware/validate.js';
-import { OrderCreate } from '../schemas.js';
+import { OrderCreate, OrderPatch } from '../schemas.js';
 import { toOrder, toTicket } from '../services/orders.js';
 
-export function ordersRouter(orders) {
+export function ordersRouter(orders, idem) {
   const r = Router();
 
-  r.post('/orders', validateBody(OrderCreate), async (req, res) => {
-    const { order, tickets } = await orders.create(req.body);
-    res.status(201).location(`/v1/orders/${order.id}`).json(toOrder(order, tickets));
+  // validation du corps → recherche de la clé d'idempotence → service
+  r.post('/orders', validateBody(OrderCreate), idem.begin, async (req, res) => {
+    try {
+      const { order, tickets } = await orders.create(req.body);
+      const response = { status: 201, headers: { Location: `/v1/orders/${order.id}` }, body: toOrder(order, tickets) };
+      await idem.complete(req, response);
+      res.status(response.status).set(response.headers).json(response.body);
+    } catch (err) {
+      await idem.release(req);
+      throw err;
+    }
   });
 
   r.get('/orders/:id', async (req, res) => {
     const { order, tickets } = await orders.get(req.params.id);
+    res.json(toOrder(order, tickets));
+  });
+
+  // Annulation : seule modification possible d'une commande ; une nouvelle annulation ne change rien.
+  r.patch('/orders/:id', validateBody(OrderPatch), async (req, res) => {
+    const { order, tickets } = await orders.cancel(req.params.id);
     res.json(toOrder(order, tickets));
   });
 

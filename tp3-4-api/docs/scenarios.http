@@ -1,0 +1,165 @@
+# Scénarios rejouables de la séance 4 : chaque comportement de robustesse est démontré par une requête.
+# À ouvrir dans VS Code avec l'extension « REST Client » (humao.rest-client) et à exécuter dans l'ordre.
+# Les réponses nommées (# @name) sont réutilisées dans les requêtes suivantes.
+# Les clés d'idempotence sont fixes : pour rejouer tout le fichier, redémarre l'API sur une base neuve
+# (rm orbitale.db*) ou change le suffixe des clés.
+
+@api = http://localhost:3000
+
+# ============================================================================
+# A. ETag et cache conditionnel
+# ============================================================================
+
+### 1. Créer un événement de 3 places → 201, Location et ETag "ev-…-v1"
+# @name creation
+POST {{api}}/v1/events
+Content-Type: application/json
+
+{
+  "title": "Concert scénario S4",
+  "venue": "La Cigale, Paris",
+  "startsAt": "2030-05-01T20:00:00Z",
+  "capacity": 3,
+  "price": 2000,
+  "status": "published"
+}
+
+### 2. Lire l'événement : repère l'en-tête ETag → 200
+# @name lecture
+GET {{api}}/v1/events/{{creation.response.body.id}}
+
+### 3. Relire avec If-None-Match = ETag courant → 304 sans corps (rien n'a changé)
+GET {{api}}/v1/events/{{creation.response.body.id}}
+If-None-Match: {{lecture.response.headers.ETag}}
+
+### 4. Relire avec un ETag qui n'est plus le bon → 200 avec le corps
+GET {{api}}/v1/events/{{creation.response.body.id}}
+If-None-Match: "ev-ancienne-version-v0"
+
+# ============================================================================
+# B. Concurrence optimiste (If-Match)
+# ============================================================================
+
+### 5. Modifier sans If-Match → 428 Precondition Required
+PATCH {{api}}/v1/events/{{creation.response.body.id}}
+Content-Type: application/json
+
+{ "venue": "Bercy, Paris" }
+
+### 6. Modifier avec l'ETag lu → 200 et nouvel ETag (version + 1)
+# @name modification
+PATCH {{api}}/v1/events/{{creation.response.body.id}}
+Content-Type: application/json
+If-Match: {{lecture.response.headers.ETag}}
+
+{ "venue": "Bercy, Paris" }
+
+### 7. Seconde organisatrice : même requête avec l'ancien ETag → 412, la réponse porte l'ETag courant
+PATCH {{api}}/v1/events/{{creation.response.body.id}}
+Content-Type: application/json
+If-Match: {{lecture.response.headers.ETag}}
+
+{ "venue": "Olympia, Paris" }
+
+### 8. Elle relit avec l'ETag renvoyé et réessaie → 200
+PATCH {{api}}/v1/events/{{creation.response.body.id}}
+Content-Type: application/json
+If-Match: {{modification.response.headers.ETag}}
+
+{ "venue": "Olympia, Paris" }
+
+### 9. Bonus : la liste a aussi un ETag (calculé sur la page renvoyée)
+# @name liste
+GET {{api}}/v1/events
+
+### 10. Bonus : liste inchangée → 304
+GET {{api}}/v1/events
+If-None-Match: {{liste.response.headers.ETag}}
+
+# ============================================================================
+# C. Idempotence de la création de commande
+# ============================================================================
+
+### 11. Commander avec une clé d'idempotence → 201 + Location
+# @name commande
+POST {{api}}/v1/orders
+Content-Type: application/json
+Idempotency-Key: scenario-s4-cle-0001
+
+{ "eventId": "{{creation.response.body.id}}", "quantity": 1, "buyerEmail": "alice@orbitale.test" }
+
+### 12. Coupure réseau : le client rejoue la même requête → 201, même commande, même Location
+# et en-tête Idempotent-Replayed: true. Aucun billet n'est recréé.
+POST {{api}}/v1/orders
+Content-Type: application/json
+Idempotency-Key: scenario-s4-cle-0001
+
+{ "eventId": "{{creation.response.body.id}}", "quantity": 1, "buyerEmail": "alice@orbitale.test" }
+
+### 13. Places restantes inchangées par le rejeu → remaining = 2
+GET {{api}}/v1/events/{{creation.response.body.id}}
+
+### 14. Même clé, corps différent (quantity 2) → 422
+POST {{api}}/v1/orders
+Content-Type: application/json
+Idempotency-Key: scenario-s4-cle-0001
+
+{ "eventId": "{{creation.response.body.id}}", "quantity": 2, "buyerEmail": "alice@orbitale.test" }
+
+### 15. Clé trop courte (moins de 8 caractères) → 400
+POST {{api}}/v1/orders
+Content-Type: application/json
+Idempotency-Key: abc
+
+{ "eventId": "{{creation.response.body.id}}", "quantity": 1, "buyerEmail": "alice@orbitale.test" }
+
+### 16. Clé contenant des caractères spéciaux → 400
+POST {{api}}/v1/orders
+Content-Type: application/json
+Idempotency-Key: cle;DROP-TABLE*orders
+
+{ "eventId": "{{creation.response.body.id}}", "quantity": 1, "buyerEmail": "alice@orbitale.test" }
+
+### 17. Clé trop longue (plus de 64 caractères) → 400
+POST {{api}}/v1/orders
+Content-Type: application/json
+Idempotency-Key: cle-beaucoup-trop-longue-0123456789-0123456789-0123456789-0123456789
+
+{ "eventId": "{{creation.response.body.id}}", "quantity": 1, "buyerEmail": "alice@orbitale.test" }
+
+# ============================================================================
+# D. Conflits métier et annulation
+# ============================================================================
+
+### 18. Commander plus de places qu'il n'en reste (3 > 2) → 409 sold-out
+POST {{api}}/v1/orders
+Content-Type: application/json
+
+{ "eventId": "{{creation.response.body.id}}", "quantity": 3, "buyerEmail": "bob@orbitale.test" }
+
+### 19. Supprimer un événement qui a des ventes → 409
+DELETE {{api}}/v1/events/{{creation.response.body.id}}
+
+### 20. Annuler la commande → 200, commande et billets « cancelled »
+PATCH {{api}}/v1/orders/{{commande.response.body.id}}
+Content-Type: application/json
+
+{ "status": "cancelled" }
+
+### 21. Les places sont libérées → remaining = 3
+GET {{api}}/v1/events/{{creation.response.body.id}}
+
+### 22. Annuler une commande déjà annulée → 200, rien ne change (remaining reste à 3)
+PATCH {{api}}/v1/orders/{{commande.response.body.id}}
+Content-Type: application/json
+
+{ "status": "cancelled" }
+
+### 23. Vérifier que la seconde annulation n'a pas libéré de places en plus → remaining = 3
+GET {{api}}/v1/events/{{creation.response.body.id}}
+
+### 24. Autre statut que « cancelled » → 422
+PATCH {{api}}/v1/orders/{{commande.response.body.id}}
+Content-Type: application/json
+
+{ "status": "confirmed" }

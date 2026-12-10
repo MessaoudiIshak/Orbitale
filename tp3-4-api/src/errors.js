@@ -26,6 +26,14 @@ export const notFound = (what) => new Problem(404, 'not-found', 'Ressource intro
 export const conflict = (slug, title, detail) => new Problem(409, slug, title, detail);
 export const unprocessable = (slug, title, detail) => new Problem(422, slug, title, detail);
 
+// Concurrence optimiste (S4) : la version connue du client n'est plus la version courante.
+// `current` porte la ligne à jour pour que la route puisse renvoyer son ETag.
+export function staleVersion(current) {
+  const p = new Problem(412, 'stale-version', 'Version périmée', 'L\'événement a été modifié entre-temps : relis-le puis renvoie ta modification avec le nouvel ETag');
+  p.current = current;
+  return p;
+}
+
 export function sendProblem(res, req, problem) {
   for (const [k, v] of Object.entries(problem.headers ?? {})) res.set(k, v);
   res

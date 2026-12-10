@@ -1,6 +1,6 @@
 // Couche service : les règles métier des événements, sans rien savoir d'Express ni de HTTP.
 import { randomUUID } from 'node:crypto';
-import { notFound, conflict } from '../errors.js';
+import { notFound, conflict, staleVersion } from '../errors.js';
 
 const now = () => new Date().toISOString();
 const toUtc = (iso) => new Date(iso).toISOString(); // « 2027-03-19T21:00:00+01:00 » → « 2027-03-19T20:00:00.000Z »
@@ -73,10 +73,12 @@ export function eventsService(db) {
     },
 
     // Modification partielle : seuls les champs reçus sont modifiés.
-    async update(id, patch) {
+    // expectedVersion : version connue du client (concurrence optimiste), null = pas de contrôle.
+    async update(id, patch, expectedVersion = null) {
       return db.tx(async (t) => {
         const ev = await t.get('SELECT * FROM events WHERE id = ?', [id]);
         if (!ev) throw notFound('Événement');
+        if (expectedVersion !== null && ev.version !== expectedVersion) throw staleVersion(ev);
 
         // Règle métier : la capacité ne peut pas descendre sous le nombre de billets vendus.
         if (patch.capacity !== undefined && patch.capacity < ev.sold) {
@@ -95,10 +97,14 @@ export function eventsService(db) {
           params.push(convert ? convert(patch[field]) : patch[field]);
         }
         sets.push('updated_at = ?', 'version = version + 1');
-        params.push(now(), id);
+        params.push(now(), id, expectedVersion ?? ev.version);
 
-        await t.run(`UPDATE events SET ${sets.join(', ')} WHERE id = ?`, params);
-        return t.get('SELECT * FROM events WHERE id = ?', [id]);
+        // Vérification de version et écriture en UNE instruction : si une autre requête a modifié
+        // l'événement entre-temps, la condition sur version échoue et aucune ligne n'est touchée.
+        const { changes } = await t.run(`UPDATE events SET ${sets.join(', ')} WHERE id = ? AND version = ?`, params);
+        const current = await t.get('SELECT * FROM events WHERE id = ?', [id]);
+        if (changes === 0) throw current ? staleVersion(current) : notFound('Événement');
+        return current;
       });
     },
 

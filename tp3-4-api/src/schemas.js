@@ -36,3 +36,6 @@ export const OrderCreate = z
     buyerEmail: z.email({ message: 'Adresse e-mail attendue' }).max(254),
   })
   .strict();
+
+// S4 : la seule modification d'une commande par le client est son annulation.
+export const OrderPatch = z.object({ status: z.literal('cancelled') }).strict();
