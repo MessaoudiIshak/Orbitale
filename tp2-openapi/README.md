@@ -21,6 +21,8 @@ Contrat OpenAPI 3.1 complet de l'API de billetterie **Orbitale** (événements, 
 
 ## Commandes
 
+Toutes les commandes se lancent depuis le dossier `tp2-openapi/`.
+
 Prérequis : Node.js 20 ou plus (pour `npx`). Docker est facultatif (Swagger UI, générateur de client).
 
 ```bash
