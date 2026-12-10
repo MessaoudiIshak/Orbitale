@@ -1,0 +1,59 @@
+# Règles de style du contrat Orbitale : npx --yes @stoplight/spectral-cli@6 lint openapi.yaml
+# Auteur des règles maison : MESSAOUDI Ishak
+extends: ["spectral:oas"]
+
+rules:
+  # Règle fournie : chaque opération a un identifiant stable (utile pour générer des clients)
+  orbitale-operation-id:
+    description: Chaque opération doit avoir un operationId
+    severity: error
+    given: "$.paths[*][get,post,put,patch,delete]"
+    then:
+      field: operationId
+      function: truthy
+
+  # Règle fournie : toute erreur 4xx/5xx est décrite en application/problem+json
+  orbitale-erreurs-problem-json:
+    description: Toute réponse 4xx/5xx doit être décrite en application/problem+json
+    message: "Réponse d'erreur sans contenu application/problem+json (RFC 9457)"
+    severity: error
+    given: "$.paths[*][*].responses[?(@property.match(/^[45]/))]"
+    then:
+      function: schema
+      functionOptions:
+        schema:
+          type: object
+          required: [content]
+          properties:
+            content:
+              type: object
+              required: ["application/problem+json"]
+
+  # Règle maison : un chemin désigne des ressources (noms), jamais des actions (verbes).
+  # Un segment de chemin ne doit pas commencer par un verbe :
+  # /v1/createEvent, /v1/getOrders, /v1/events/delete, /v1/update-event... sont refusés.
+  # Le verbe doit être suivi d'une majuscule, d'un séparateur (- _ /) ou de la fin du chemin,
+  # pour ne pas refuser à tort des noms comme /settings, /listings ou /addresses.
+  orbitale-pas-de-verbe:
+    description: Un chemin ne doit contenir aucun verbe (/createEvent, /getOrders...) ; la méthode HTTP porte l'action
+    message: "Le chemin {{property}} contient un verbe : utilise un nom de ressource et la méthode HTTP"
+    severity: error
+    given: "$.paths"
+    then:
+      field: "@key"
+      function: pattern
+      functionOptions:
+        notMatch: "/\\/([cC]reate|[gG]et|[uU]pdate|[dD]elete|[rR]emove|[aA]dd|[lL]ist|[fF]etch|[sS]et|[eE]dit|[mM]odify|[sS]ave|[pP]ost|[pP]ut|[pP]atch|[cC]ancel|[bB]uy|[sS]earch|[fF]ind)([A-Z_\\-/]|$)/"
+
+  # Bonus : tout paramètre de chemin se termine par Id (eventId, orderId, ticketId).
+  orbitale-parametre-chemin-id:
+    description: Un paramètre de chemin doit se terminer par Id (eventId, orderId...)
+    message: "Le paramètre de chemin « {{value}} » doit se terminer par Id"
+    severity: error
+    given: "$..parameters[?(@.in == 'path')].name"
+    then:
+      function: pattern
+      functionOptions:
+        match: "^[a-z][a-zA-Z0-9]*Id$"
+
+  operation-description: off
