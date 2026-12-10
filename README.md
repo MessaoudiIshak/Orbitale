@@ -12,5 +12,8 @@ Un dossier par séance de TP, dans l'ordre du cours :
 |---|---|---|
 | S1 – Fondamentaux REST | [`docs/`](docs) | Notes de TP ([`notes_s1.md`](docs/notes_s1.md)) et modèle de ressources ([`ressources.md`](docs/ressources.md)) |
 | S2 – Design-first avec OpenAPI | [`tp2-openapi/`](tp2-openapi) | Contrat OpenAPI 3.1, règles Spectral, mock Prism, client TypeScript généré (voir son [README](tp2-openapi/README.md)) |
+| S3 (TP 2A) – Du mock à la vraie API | [`tp3-4-api/`](tp3-4-api) | Implémentation Node.js du contrat : CRUD en couches routes → services → données, validation Zod, erreurs RFC 9457 (voir son [README](tp3-4-api/README.md)) |
 
 Les commandes de chaque séance se lancent depuis son dossier (par exemple `cd tp2-openapi`).
+
+Chaque livrable est marqué par un tag (`s1`, `s2`, `s3`…) : `git checkout s3` pour retrouver l'état rendu d'une séance.
