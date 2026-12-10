@@ -3,26 +3,52 @@ import { Router } from 'express';
 import { validateBody } from '../middleware/validate.js';
 import { EventCreate, EventPatch } from '../schemas.js';
 import { toEvent } from '../services/events.js';
+import { Problem } from '../errors.js';
+import { etagOf, listEtagOf, noneMatchHit, versionFromIfMatch } from '../etag.js';
+
+// Concurrence optimiste : une modification sans If-Match est refusée (RFC 6585, § 3).
+function requireIfMatch(req, res, next) {
+  if (!req.get('If-Match')) {
+    throw new Problem(428, 'precondition-required', 'Précondition requise', 'Envoie l\'en-tête If-Match avec l\'ETag lu lors du dernier GET');
+  }
+  next();
+}
 
 export function eventsRouter(events) {
   const r = Router();
 
   r.get('/', async (req, res) => {
     const rows = await events.list();
+    const etag = listEtagOf(rows);
+    res.set('ETag', etag);
+    if (noneMatchHit(req.get('If-None-Match'), etag)) return res.status(304).end();
     res.json({ data: rows.map(toEvent) });
   });
 
   r.get('/:id', async (req, res) => {
-    res.json(toEvent(await events.get(req.params.id)));
+    const ev = await events.get(req.params.id);
+    const etag = etagOf(ev);
+    res.set('ETag', etag);
+    // Cache conditionnel : le client a déjà cette version → 304 sans corps
+    if (noneMatchHit(req.get('If-None-Match'), etag)) return res.status(304).end();
+    res.json(toEvent(ev));
   });
 
   r.post('/', validateBody(EventCreate), async (req, res) => {
     const ev = await events.create(req.body);
-    res.status(201).location(`/v1/events/${ev.id}`).json(toEvent(ev));
+    res.status(201).location(`/v1/events/${ev.id}`).set('ETag', etagOf(ev)).json(toEvent(ev));
   });
 
-  r.patch('/:id', validateBody(EventPatch), async (req, res) => {
-    res.json(toEvent(await events.update(req.params.id, req.body)));
+  r.patch('/:id', requireIfMatch, validateBody(EventPatch), async (req, res) => {
+    const expectedVersion = versionFromIfMatch(req.get('If-Match'), req.params.id);
+    try {
+      const ev = await events.update(req.params.id, req.body, expectedVersion);
+      res.set('ETag', etagOf(ev)).json(toEvent(ev));
+    } catch (err) {
+      // 412 : on renvoie l'ETag courant pour que le client puisse relire et réessayer
+      if (err.current) err.withHeader('ETag', etagOf(err.current));
+      throw err;
+    }
   });
 
   r.delete('/:id', async (req, res) => {

@@ -50,8 +50,9 @@ export function ordersService(db) {
 
         // 2. Réservation en UNE instruction : la vérification « assez de places » et l'incrément
         //    sont indissociables, deux commandes simultanées ne peuvent pas survendre.
+        //    version est incrémentée : « remaining » change, donc l'ETag de l'événement aussi (S4).
         const { changes } = await t.run(
-          `UPDATE events SET sold = sold + ?, updated_at = ?
+          `UPDATE events SET sold = sold + ?, updated_at = ?, version = version + 1
            WHERE id = ? AND status = 'published' AND sold + ? <= capacity`,
           [quantity, now(), eventId, quantity],
         );
@@ -84,6 +85,38 @@ export function ordersService(db) {
       const order = await db.get('SELECT * FROM orders WHERE id = ?', [id]);
       if (!order) throw notFound('Commande');
       return { order, tickets: await ticketsOf(db, id) };
+    },
+
+    // Annulation (S4) : commande et billets annulés, places libérées, le tout dans une transaction.
+    // Idempotente : annuler une commande déjà annulée la renvoie telle quelle.
+    async cancel(id) {
+      return db.tx(async (t) => {
+        const order = await t.get('SELECT * FROM orders WHERE id = ?', [id]);
+        if (!order) throw notFound('Commande');
+
+        if (order.status !== 'cancelled') {
+          const used = await t.get("SELECT COUNT(*) AS n FROM tickets WHERE order_id = ? AND status = 'used'", [id]);
+          if (used.n > 0) {
+            throw conflict('order-tickets-used', 'Commande non annulable', `${used.n} billet(s) de cette commande ont déjà été utilisés`);
+          }
+
+          // La condition sur le statut empêche deux annulations simultanées de libérer deux fois les places.
+          const { changes } = await t.run("UPDATE orders SET status = 'cancelled' WHERE id = ? AND status = 'confirmed'", [id]);
+          if (changes === 1) {
+            await t.run("UPDATE tickets SET status = 'cancelled' WHERE order_id = ? AND status = 'valid'", [id]);
+            await t.run('UPDATE events SET sold = sold - ?, updated_at = ?, version = version + 1 WHERE id = ?', [
+              order.quantity,
+              now(),
+              order.event_id,
+            ]);
+          }
+        }
+
+        return {
+          order: await t.get('SELECT * FROM orders WHERE id = ?', [id]),
+          tickets: await ticketsOf(t, id),
+        };
+      });
     },
 
     async getTicket(id) {
