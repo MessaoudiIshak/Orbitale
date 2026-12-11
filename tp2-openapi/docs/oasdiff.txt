@@ -1,0 +1,11 @@
+$ docker run --rm -v "$PWD":/specs tufin/oasdiff breaking /specs/openapi-v1.0.yaml /specs/openapi.yaml
+1 changes: 0 error, 1 warning, 0 info
+warning	[request-parameter-removed] at /specs/openapi-v1.0.yaml
+	in API GET /v1/events
+		deleted the `query` request parameter `offset`
+		This is a warning because some clients may return an error when receiving an unexpected parameter. It is recommended to deprecate the parameter first.
+
+# Commentaire
+# Une seule rupture est signalée (1 avertissement, 0 erreur) : le paramètre offset retiré de GET /v1/events. Renommer title et changer price en objet aurait cassé la v1, mais ces changements arrivent sur de nouveaux chemins (/v2/events).
+# Elle est acceptable : offset n'a jamais été implémenté (l'API l'ignorait déjà) et un offset envoyé est toujours ignoré, sans erreur ; la pagination par curseur le remplace.
+# Tout le reste est compatible : paramètres facultatifs, champ page et format XML ajoutés, opérations v1 seulement marquées dépréciées jusqu'au 30 juin 2027.
