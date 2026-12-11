@@ -81,3 +81,19 @@ Toutes les autres vérifications restent actives :
 - `response_headers_conformance` et `response_schema_conformance` ;
 - `negative_data_rejection` (données invalides refusées) ;
 - `unsupported_method` (`405`).
+
+## Bonus : phase stateful avec un lien OpenAPI
+
+Le contrat déclare un lien (`links`) sur la réponse `201` de `POST /v1/events` :
+
+```yaml
+links:
+  GetEventById:
+    operationId: getEvent
+    parameters:
+      eventId: $response.body#/id
+```
+
+La phase *stateful* sait ainsi que l'`id` renvoyé à la création se passe en `eventId` à `GET /v1/events/{eventId}` : elle enchaîne les opérations sur un événement réel plutôt que sur un identifiant inventé, qui ne donnerait qu'un `404`. Les autres enchaînements (PATCH, DELETE, v2, commandes) restent déduits automatiquement par Schemathesis.
+
+Résultat, phase seule (`--phases stateful`, même exclusions) : 102 scénarios, aucun échec ; « API Links : 34 total (33 inferred) », soit 33 liens déduits et le lien déclaré. Le rapport HAR (`--report har`) montre 41 `POST /v1/events` réussis et 4 `GET /v1/events/{eventId}` sur des événements qui venaient d'être créés. La commande complète reste sans échec.

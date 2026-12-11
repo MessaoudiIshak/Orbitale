@@ -40,6 +40,12 @@ Tests d'intégration (base SQLite neuve en mémoire, aucun serveur à lancer) :
 npm test
 ```
 
+Avec la couverture de code (bonus S6, analyse dans [`docs/couverture.md`](docs/couverture.md)) :
+
+```bash
+npm run test:coverage
+```
+
 Dans un second terminal, l'API démarrée :
 
 ```bash
@@ -104,7 +110,8 @@ Les vérifications et l'opération exclues sont justifiées dans [`docs/schemath
 | `docs/notes_s4.md` | Choix de la séance 4 (version, périmètre des clés, annulation). |
 | `docs/scenarios.http` | 24 requêtes rejouables (extension VS Code « REST Client ») qui démontrent chaque comportement de S4. |
 | `docs/notes_s5.md` | Choix de la séance 5 (curseur, filtres, XML, v2, dépréciation). |
-| `docs/schemathesis.md` | S6 : chaque échec de Schemathesis, son analyse et la décision prise. |
+| `docs/schemathesis.md` | S6 : chaque échec de Schemathesis, son analyse et la décision prise ; bonus : phase stateful avec un lien OpenAPI. |
+| `docs/couverture.md` | S6, bonus : couverture de code de `npm test` et branches des services jamais exécutées. |
 
 ## Résultats
 

@@ -3,6 +3,7 @@
 # S5 : paramètres de liste, XML, v2 des événements et dépréciation de /v1/events.
 #      Le contrat v1 publié est figé dans openapi-v1.0.yaml.
 # S6 : codes 405, 412 et 428 (If-Match obligatoire sur PATCH) ; contrôlé par Schemathesis.
+#      Lien OpenAPI (links) de POST /v1/events vers GET /v1/events/{eventId}.
 # Vérification : npx --yes @stoplight/spectral-cli@6 lint openapi.yaml
 # Mock         : npx --yes @stoplight/prism-cli@5 mock openapi.yaml -p 4010
 # Ruptures     : docker run --rm -v "$PWD":/specs tufin/oasdiff breaking /specs/openapi-v1.0.yaml /specs/openapi.yaml
@@ -136,6 +137,14 @@ paths:
             Deprecation: { $ref: '#/components/headers/Deprecation' }
             Sunset: { $ref: '#/components/headers/Sunset' }
             Link: { $ref: '#/components/headers/SuccessorLink' }
+          links:
+            GetEventById:
+              operationId: getEvent
+              parameters:
+                eventId: $response.body#/id
+              description: |
+                L'identifiant de l'événement créé permet de le relire avec `GET /v1/events/{eventId}`
+                (S6 : utilisé par la phase stateful de Schemathesis)
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Event' }
