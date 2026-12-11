@@ -471,9 +471,9 @@ paths:
       description: |
         Réserve `quantity` billets pour un événement publié et émet les billets.
         Erreurs métier :
-        - 404 si l'événement n'existe pas ;
-        - 409 si l'événement est complet (places restantes insuffisantes), annulé ou non publié ;
-        - 422 si le corps ne respecte pas `OrderCreate`.
+        - 409 si l'événement est complet (places restantes insuffisantes) ;
+        - 422 si le corps ne respecte pas `OrderCreate` (avec `errors`), ou si `eventId` ne désigne pas
+          un événement ouvert à la vente : inconnu, en brouillon ou annulé (sans `errors`).
       requestBody:
         required: true
         content:
@@ -514,10 +514,9 @@ paths:
                     usedAt: null
                 createdAt: '2026-12-10T09:00:00.000Z'
         '400': { $ref: '#/components/responses/BadRequest' }
-        '404': { $ref: '#/components/responses/NotFound' }
         '405': { $ref: '#/components/responses/MethodNotAllowed' }
         '409': { $ref: '#/components/responses/Conflict' }
-        '422': { $ref: '#/components/responses/Validation' }
+        '422': { $ref: '#/components/responses/OrderUnprocessable' }
 
   /v1/orders/{orderId}:
     parameters:
@@ -557,6 +556,54 @@ paths:
         '400': { $ref: '#/components/responses/BadRequest' }
         '404': { $ref: '#/components/responses/NotFound' }
         '405': { $ref: '#/components/responses/MethodNotAllowed' }
+    patch:
+      tags: [Commandes]
+      operationId: cancelOrder
+      summary: Annuler une commande
+      description: |
+        Seule modification possible d'une commande (S4) : `status: cancelled`. Les billets valides sont
+        annulés et les places libérées. Annuler une commande déjà annulée la renvoie telle quelle.
+        Erreur 409 si un billet de la commande a déjà été composté.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/OrderPatch' }
+            example:
+              status: cancelled
+      responses:
+        '200':
+          description: La commande annulée, avec ses billets
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Order' }
+              example:
+                id: 9a3e5c71-2b8d-4f0e-a6c4-7d1b3e5f9c82
+                eventId: 6f1c2b8e-4f3a-4e8b-9a51-2d7c0f9e1a23
+                quantity: 2
+                buyerEmail: camille@example.com
+                total: 7800
+                currency: EUR
+                status: cancelled
+                tickets:
+                  - id: c41e8a2f-6b3d-4e9a-8f17-5a2c9d0b3e61
+                    orderId: 9a3e5c71-2b8d-4f0e-a6c4-7d1b3e5f9c82
+                    eventId: 6f1c2b8e-4f3a-4e8b-9a51-2d7c0f9e1a23
+                    code: ORB-3F9A1C7B2E4D
+                    status: cancelled
+                    usedAt: null
+                  - id: d52f9b30-7c4e-4fab-9028-6b3d0e1c4f72
+                    orderId: 9a3e5c71-2b8d-4f0e-a6c4-7d1b3e5f9c82
+                    eventId: 6f1c2b8e-4f3a-4e8b-9a51-2d7c0f9e1a23
+                    code: ORB-A07C5E91D3B8
+                    status: cancelled
+                    usedAt: null
+                createdAt: '2026-12-10T09:00:00.000Z'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '405': { $ref: '#/components/responses/MethodNotAllowed' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Validation' }
 
   /v1/orders/{orderId}/tickets:
     parameters:
@@ -699,14 +746,17 @@ components:
       name: q
       in: query
       required: false
-      description: Recherche dans le titre (`name` en v2), insensible à la casse ; % et _ n'y sont pas des jokers
-      schema: { type: string, minLength: 1, maxLength: 60, example: jazz }
+      description: Recherche dans le titre (`name` en v2), insensible à la casse ; % et _ n'y sont pas des jokers, NUL est refusé
+      schema: { type: string, minLength: 1, maxLength: 60, pattern: '^[^\u0000]*$', example: jazz }
     IfMatch:
       name: If-Match
       in: header
       required: true
       description: ETag lu lors du dernier GET (concurrence optimiste). Absent → 428, périmé → 412.
-      schema: { type: string, example: '"ev-6f1c2b8e-4f3a-4e8b-9a51-2d7c0f9e1a23-v3"' }
+      schema:
+        type: string
+        pattern: '^(\*|"[!#-~]*"( *, *"[!#-~]*")*)$' # « * » ou liste d'ETag forts (RFC 9110, § 13.1.1)
+        example: '"ev-6f1c2b8e-4f3a-4e8b-9a51-2d7c0f9e1a23-v3"'
     Sort:
       name: sort
       in: query
@@ -764,6 +814,19 @@ components:
                 message: doit contenir au moins 3 caractères
               - field: capacity
                 message: est obligatoire
+    OrderUnprocessable:
+      description: |
+        Corps invalide (liste `errors`, comme Validation) ou événement qui n'est pas ouvert à la vente
+        (inconnu, en brouillon ou annulé : pas de liste `errors`)
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+          example:
+            type: https://api.orbitale.test/problems/event-not-published
+            title: Événement non ouvert à la vente
+            status: 422
+            detail: L'événement est au statut « draft »
+            instance: /v1/orders
 
     InvalidQuery:
       description: Un paramètre de requête ne respecte pas le contrat (limit hors bornes, curseur illisible...)
@@ -893,6 +956,14 @@ components:
                   message: { type: string, description: Explication lisible, example: doit contenir au moins 3 caractères }
 
     # ---------- Événements ----------
+    Description:
+      description: |
+        Texte libre facultatif, null s'il n'y en a pas ; le caractère NUL est refusé.
+        Écrit avec anyOf plutôt que type: [string, 'null'] (équivalent) : voir docs/schemathesis.md de l'API.
+      anyOf:
+        - { type: string, maxLength: 2000, pattern: '^[^\u0000]*$' }
+        - { type: 'null' }
+
     Event:
       type: object
       description: Représentation d'un événement renvoyée par l'API (lecture)
@@ -900,13 +971,13 @@ components:
       required: [id, title, venue, startsAt, capacity, remaining, price, currency, status, createdAt, updatedAt]
       properties:
         id: { type: string, format: uuid, readOnly: true }
-        title: { type: string, minLength: 3, maxLength: 120 }
-        description: { type: [string, 'null'], maxLength: 2000 }
-        venue: { type: string, minLength: 2, maxLength: 120 }
+        title: { type: string, minLength: 3, maxLength: 120, pattern: '^[^\u0000]*$' }
+        description: { $ref: '#/components/schemas/Description' }
+        venue: { type: string, minLength: 2, maxLength: 120, pattern: '^[^\u0000]*$' }
         startsAt: { type: string, format: date-time }
         capacity: { type: integer, minimum: 1, maximum: 100000 }
         remaining: { type: integer, minimum: 0, readOnly: true, description: Places encore disponibles }
-        price: { type: integer, minimum: 0, description: Prix en centimes (3900 = 39,00 €) }
+        price: { type: integer, minimum: 0, maximum: 1000000, description: Prix en centimes (3900 = 39,00 €) }
         currency: { type: string, enum: [EUR] }
         status: { type: string, enum: [draft, published, cancelled] }
         createdAt: { type: string, format: date-time, readOnly: true }
@@ -937,12 +1008,12 @@ components:
       additionalProperties: false
       required: [title, venue, startsAt, capacity, price]
       properties:
-        title: { type: string, minLength: 3, maxLength: 120 }
-        description: { type: [string, 'null'], maxLength: 2000 }
-        venue: { type: string, minLength: 2, maxLength: 120 }
+        title: { type: string, minLength: 3, maxLength: 120, pattern: '^[^\u0000]*$' }
+        description: { $ref: '#/components/schemas/Description' }
+        venue: { type: string, minLength: 2, maxLength: 120, pattern: '^[^\u0000]*$' }
         startsAt: { type: string, format: date-time }
         capacity: { type: integer, minimum: 1, maximum: 100000 }
-        price: { type: integer, minimum: 0, description: Prix en centimes }
+        price: { type: integer, minimum: 0, maximum: 1000000, description: Prix en centimes }
         currency: { type: string, enum: [EUR], default: EUR }
         status: { type: string, enum: [draft, published], default: draft }
 
@@ -952,12 +1023,12 @@ components:
       additionalProperties: false
       minProperties: 1
       properties:
-        title: { type: string, minLength: 3, maxLength: 120 }
-        description: { type: [string, 'null'], maxLength: 2000 }
-        venue: { type: string, minLength: 2, maxLength: 120 }
+        title: { type: string, minLength: 3, maxLength: 120, pattern: '^[^\u0000]*$' }
+        description: { $ref: '#/components/schemas/Description' }
+        venue: { type: string, minLength: 2, maxLength: 120, pattern: '^[^\u0000]*$' }
         startsAt: { type: string, format: date-time }
         capacity: { type: integer, minimum: 1, maximum: 100000 }
-        price: { type: integer, minimum: 0, description: Prix en centimes }
+        price: { type: integer, minimum: 0, maximum: 1000000, description: Prix en centimes }
         currency: { type: string, enum: [EUR] }
         status: { type: string, enum: [draft, published, cancelled] }
 
@@ -968,7 +1039,7 @@ components:
       additionalProperties: false
       required: [amount, currency]
       properties:
-        amount: { type: integer, minimum: 0, description: Montant en centimes (3900 = 39,00 €) }
+        amount: { type: integer, minimum: 0, maximum: 1000000, description: Montant en centimes (3900 = 39,00 €) }
         currency: { type: string, enum: [EUR] }
 
     EventV2:
@@ -978,9 +1049,9 @@ components:
       required: [id, name, venue, startsAt, capacity, remaining, price, status, createdAt, updatedAt]
       properties:
         id: { type: string, format: uuid, readOnly: true }
-        name: { type: string, minLength: 3, maxLength: 120 }
-        description: { type: [string, 'null'], maxLength: 2000 }
-        venue: { type: string, minLength: 2, maxLength: 120 }
+        name: { type: string, minLength: 3, maxLength: 120, pattern: '^[^\u0000]*$' }
+        description: { $ref: '#/components/schemas/Description' }
+        venue: { type: string, minLength: 2, maxLength: 120, pattern: '^[^\u0000]*$' }
         startsAt: { type: string, format: date-time }
         capacity: { type: integer, minimum: 1, maximum: 100000 }
         remaining: { type: integer, minimum: 0, readOnly: true, description: Places encore disponibles }
@@ -1004,9 +1075,9 @@ components:
       additionalProperties: false
       required: [name, venue, startsAt, capacity, price]
       properties:
-        name: { type: string, minLength: 3, maxLength: 120 }
-        description: { type: [string, 'null'], maxLength: 2000 }
-        venue: { type: string, minLength: 2, maxLength: 120 }
+        name: { type: string, minLength: 3, maxLength: 120, pattern: '^[^\u0000]*$' }
+        description: { $ref: '#/components/schemas/Description' }
+        venue: { type: string, minLength: 2, maxLength: 120, pattern: '^[^\u0000]*$' }
         startsAt: { type: string, format: date-time }
         capacity: { type: integer, minimum: 1, maximum: 100000 }
         price: { $ref: '#/components/schemas/Price' }
@@ -1018,9 +1089,9 @@ components:
       additionalProperties: false
       minProperties: 1
       properties:
-        name: { type: string, minLength: 3, maxLength: 120 }
-        description: { type: [string, 'null'], maxLength: 2000 }
-        venue: { type: string, minLength: 2, maxLength: 120 }
+        name: { type: string, minLength: 3, maxLength: 120, pattern: '^[^\u0000]*$' }
+        description: { $ref: '#/components/schemas/Description' }
+        venue: { type: string, minLength: 2, maxLength: 120, pattern: '^[^\u0000]*$' }
         startsAt: { type: string, format: date-time }
         capacity: { type: integer, minimum: 1, maximum: 100000 }
         price: { $ref: '#/components/schemas/Price' }
@@ -1036,6 +1107,14 @@ components:
         eventId: { type: string, format: uuid }
         quantity: { type: integer, minimum: 1, maximum: 10, description: Nombre de billets (1 à 10) }
         buyerEmail: { type: string, format: email, maxLength: 254 }
+
+    OrderPatch:
+      type: object
+      description: Ce que le client envoie pour annuler une commande
+      additionalProperties: false
+      required: [status]
+      properties:
+        status: { type: string, enum: [cancelled] }
 
     Order:
       type: object
