@@ -17,7 +17,9 @@ export function createApp(db) {
   app.use(express.json({ limit: '100kb' })); // 400 si le JSON est mal formé (voir errors.js)
 
   app.get('/health', (req, res) => res.json({ status: 'ok' }));
-  app.use('/v1/events', eventsRouter(eventsService(db)));
+  const events = eventsService(db);
+  app.use('/v1/events', eventsRouter(events, 1)); // mêmes services...
+  app.use('/v2/events', eventsRouter(events, 2)); // ...autre représentation (S5)
   // Périmètre d'une clé d'idempotence : l'e-mail de l'acheteur (le compte connecté à partir de S7)
   const idem = idempotency(db, { scopeOf: (req) => req.body.buyerEmail });
   app.use('/v1', ordersRouter(ordersService(db), idem));

@@ -1,8 +1,8 @@
 // Couche routes : traduit HTTP <-> appels de service. Aucune règle métier ici.
 import { Router } from 'express';
 import { validateBody, validateQuery } from '../middleware/validate.js';
-import { EventCreate, EventPatch, EventListQuery } from '../schemas.js';
-import { toEvent } from '../services/events.js';
+import { EventListQuery } from '../schemas.js';
+import { eventVersions } from '../versions.js';
 import { Problem } from '../errors.js';
 import { etagOf, listEtagOf, noneMatchHit, versionFromIfMatch } from '../etag.js';
 import { encodeCursor } from '../cursor.js';
@@ -16,7 +16,10 @@ function requireIfMatch(req, res, next) {
   next();
 }
 
-export function eventsRouter(events) {
+// Fabrique de routeur paramétrée par la version (S5) : v1 et v2 appellent les mêmes services,
+// seules la validation des entrées et la représentation changent (voir versions.js).
+export function eventsRouter(events, version = 1) {
+  const { create, patch, fromApi, toApi } = eventVersions[version];
   const r = Router();
 
   r.get('/', validateQuery(EventListQuery), async (req, res) => {
@@ -33,12 +36,12 @@ export function eventsRouter(events) {
     const etag = listEtagOf(items, nextCursor);
     res.set('ETag', etag);
     if (noneMatchHit(req.get('If-None-Match'), etag)) return res.status(304).end();
-    res.json({ data: items.map(toEvent), page: { limit, nextCursor } });
+    res.json({ data: items.map(toApi), page: { limit, nextCursor } });
   });
 
   r.get('/:id', async (req, res) => {
     const ev = await events.get(req.params.id);
-    const body = toEvent(ev);
+    const body = toApi(ev);
     // Cache conditionnel : le client a déjà cette version → 304 sans corps
     const sendIfModified = (send) => {
       const etag = etagOf(ev);
@@ -56,16 +59,16 @@ export function eventsRouter(events) {
     });
   });
 
-  r.post('/', validateBody(EventCreate), async (req, res) => {
-    const ev = await events.create(req.body);
-    res.status(201).location(`/v1/events/${ev.id}`).set('ETag', etagOf(ev)).json(toEvent(ev));
+  r.post('/', validateBody(create), async (req, res) => {
+    const ev = await events.create(fromApi(req.body));
+    res.status(201).location(`/v${version}/events/${ev.id}`).set('ETag', etagOf(ev)).json(toApi(ev));
   });
 
-  r.patch('/:id', requireIfMatch, validateBody(EventPatch), async (req, res) => {
+  r.patch('/:id', requireIfMatch, validateBody(patch), async (req, res) => {
     const expectedVersion = versionFromIfMatch(req.get('If-Match'), req.params.id);
     try {
-      const ev = await events.update(req.params.id, req.body, expectedVersion);
-      res.set('ETag', etagOf(ev)).json(toEvent(ev));
+      const ev = await events.update(req.params.id, fromApi(req.body), expectedVersion);
+      res.set('ETag', etagOf(ev)).json(toApi(ev));
     } catch (err) {
       // 412 : on renvoie l'ETag courant pour que le client puisse relire et réessayer
       if (err.current) err.withHeader('ETag', etagOf(err.current));
