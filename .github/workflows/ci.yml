@@ -71,7 +71,7 @@ jobs:
       - name: Tests de contrat Schemathesis
         run: |
           pipx install schemathesis==4.4.4
-          pipx inject schemathesis hypothesis==6.141.1 hypothesis-jsonschema==0.23.1
+          pipx inject --force schemathesis hypothesis==6.141.1 hypothesis-jsonschema==0.23.1
           st run ../tp2-openapi/openapi.yaml --url http://localhost:3000 \
             --max-examples 50 \
             --exclude-checks positive_data_acceptance,missing_required_header,ensure_resource_availability \
