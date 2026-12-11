@@ -6,6 +6,7 @@ import { toEvent } from '../services/events.js';
 import { Problem } from '../errors.js';
 import { etagOf, listEtagOf, noneMatchHit, versionFromIfMatch } from '../etag.js';
 import { encodeCursor } from '../cursor.js';
+import { toXml } from '../xml.js';
 
 // Concurrence optimiste : une modification sans If-Match est refusée (RFC 6585, § 3).
 function requireIfMatch(req, res, next) {
@@ -37,11 +38,22 @@ export function eventsRouter(events) {
 
   r.get('/:id', async (req, res) => {
     const ev = await events.get(req.params.id);
-    const etag = etagOf(ev);
-    res.set('ETag', etag);
+    const body = toEvent(ev);
     // Cache conditionnel : le client a déjà cette version → 304 sans corps
-    if (noneMatchHit(req.get('If-None-Match'), etag)) return res.status(304).end();
-    res.json(toEvent(ev));
+    const sendIfModified = (send) => {
+      const etag = etagOf(ev);
+      res.set('ETag', etag);
+      if (noneMatchHit(req.get('If-None-Match'), etag)) return res.status(304).end();
+      return send();
+    };
+    // Négociation de contenu (S5) : Accept choisit le format, 406 si aucun ne convient
+    res.format({
+      'application/json': () => sendIfModified(() => res.json(body)),
+      'application/xml': () => sendIfModified(() => res.type('application/xml').send(toXml('event', body))),
+      default: () => {
+        throw new Problem(406, 'not-acceptable', 'Format non disponible', 'Formats disponibles : application/json, application/xml');
+      },
+    });
   });
 
   r.post('/', validateBody(EventCreate), async (req, res) => {
