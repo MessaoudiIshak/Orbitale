@@ -129,3 +129,15 @@ test('le caractère NUL est refusé avant d\'atteindre la base', async () => {
   assert.equal((await send('GET', '/v1/events?q=a%00b')).status, 422);
   assert.equal((await send('GET', '/v1/events/ab%00cd')).status, 404);
 });
+
+// Trouvé par Schemathesis (S6) : une méthode non prévue répondait 404 au lieu de 405.
+test('une méthode non prévue répond 405 avec Allow', async () => {
+  const { body: ev } = await createEvent();
+  const res = await send('PUT', `/v1/events/${ev.id}`, event());
+  assert.equal(res.status, 405);
+  assert.equal(res.headers.get('Allow'), 'GET, PATCH, DELETE');
+  assert.match(res.headers.get('Content-Type'), /application\/problem\+json/);
+
+  assert.equal((await send('DELETE', '/v2/events')).headers.get('Allow'), 'GET, POST');
+  assert.equal((await send('GET', '/v1/orders')).status, 405);
+});

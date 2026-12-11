@@ -3,6 +3,7 @@ import { Router } from 'express';
 import { validateBody, uuidParam } from '../middleware/validate.js';
 import { OrderCreate, OrderPatch } from '../schemas.js';
 import { toOrder, toTicket } from '../services/orders.js';
+import { allow } from '../middleware/allow.js';
 
 export function ordersRouter(orders, idem) {
   const r = Router();
@@ -41,6 +42,12 @@ export function ordersRouter(orders, idem) {
   r.get('/tickets/:ticketId', async (req, res) => {
     res.json(toTicket(await orders.getTicket(req.params.ticketId)));
   });
+
+  // Toute autre méthode : 405 avec Allow (placé après les routes)
+  r.all('/orders', allow('POST'));
+  r.all('/orders/:id', allow('GET', 'PATCH'));
+  r.all('/orders/:id/tickets', allow('GET'));
+  r.all('/tickets/:ticketId', allow('GET'));
 
   return r;
 }

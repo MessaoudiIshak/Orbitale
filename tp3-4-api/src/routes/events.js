@@ -7,6 +7,7 @@ import { Problem } from '../errors.js';
 import { etagOf, listEtagOf, noneMatchHit, versionFromIfMatch } from '../etag.js';
 import { encodeCursor } from '../cursor.js';
 import { toXml } from '../xml.js';
+import { allow } from '../middleware/allow.js';
 
 // Concurrence optimiste : une modification sans If-Match est refusée (RFC 6585, § 3).
 function requireIfMatch(req, res, next) {
@@ -81,6 +82,10 @@ export function eventsRouter(events, version = 1) {
     await events.remove(req.params.id);
     res.status(204).end();
   });
+
+  // Toute autre méthode : 405 avec Allow (placé après les routes)
+  r.all('/', allow('GET', 'POST'));
+  r.all('/:id', allow('GET', 'PATCH', 'DELETE'));
 
   return r;
 }
