@@ -3,6 +3,7 @@ import express from 'express';
 import { problemHandler, notFound } from './errors.js';
 import { requireJson } from './middleware/validate.js';
 import { idempotency } from './middleware/idempotency.js';
+import { deprecated } from './middleware/deprecation.js';
 import { eventsService } from './services/events.js';
 import { ordersService } from './services/orders.js';
 import { eventsRouter } from './routes/events.js';
@@ -18,7 +19,13 @@ export function createApp(db) {
 
   app.get('/health', (req, res) => res.json({ status: 'ok' }));
   const events = eventsService(db);
-  app.use('/v1/events', eventsRouter(events, 1)); // mêmes services...
+  // La v1 des événements annonce sa fin ; la v2 n'en porte aucun en-tête
+  const v1Deprecated = deprecated({
+    since: new Date('2026-12-11T00:00:00Z'), // Deprecation: @1796947200
+    sunset: new Date('2027-06-30T00:00:00Z'), // Sunset: Wed, 30 Jun 2027 00:00:00 GMT
+    successor: '/v2/events',
+  });
+  app.use('/v1/events', v1Deprecated, eventsRouter(events, 1)); // mêmes services...
   app.use('/v2/events', eventsRouter(events, 2)); // ...autre représentation (S5)
   // Périmètre d'une clé d'idempotence : l'e-mail de l'acheteur (le compte connecté à partir de S7)
   const idem = idempotency(db, { scopeOf: (req) => req.body.buyerEmail });
