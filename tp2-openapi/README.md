@@ -7,6 +7,8 @@ Contrat OpenAPI 3.1 complet de l'API de billetterie **Orbitale** (événements, 
 
 > **Mis à jour en séance 5** : `openapi.yaml` décrit maintenant la v2 des événements (`/v2/events`), les paramètres de liste (pagination par curseur, filtres, tri) et le format XML, et marque les opérations `/v1/events` comme dépréciées. Le contrat v1 tel que livré en S2 est figé dans `openapi-v1.0.yaml` (et sous le tag `s2`). Les tableaux ci-dessous décrivent le livrable de S2 ; les choix de S5 sont dans [`../tp3-4-api/docs/notes_s5.md`](../tp3-4-api/docs/notes_s5.md).
 
+> **Mis à jour en séance 6** : codes 405 (`Allow`), 412 et 428 (`If-Match` obligatoire sur `PATCH` d'un événement), annulation de commande (`PATCH /v1/orders/{orderId}`), et corrections issues de Schemathesis (prix borné, caractère NUL refusé, `422` d'une commande sur un événement inconnu). L'analyse est dans [`../tp3-4-api/docs/schemathesis.md`](../tp3-4-api/docs/schemathesis.md) ; Spectral tourne dans la CI ([`../.github/workflows/ci.yml`](../.github/workflows/ci.yml)).
+
 ## Contenu du dépôt
 
 | Fichier | Rôle |
