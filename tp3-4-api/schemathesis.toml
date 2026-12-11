@@ -1,0 +1,5 @@
+# Configuration de Schemathesis (S6), lue depuis ce dossier par « st run ».
+# Les listes ignorent les paramètres de requête inconnus (choix de S5 : un ancien client qui envoie
+# encore ?offset n'est pas cassé). Schemathesis n'en génère donc pas : voir docs/schemathesis.md.
+[generation]
+allow-extra-parameters = false
