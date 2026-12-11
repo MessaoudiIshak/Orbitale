@@ -1,11 +1,13 @@
 // Routes des commandes et billets : traduit HTTP <-> appels de service. Aucune règle métier ici.
 import { Router } from 'express';
-import { validateBody } from '../middleware/validate.js';
+import { validateBody, uuidParam } from '../middleware/validate.js';
 import { OrderCreate, OrderPatch } from '../schemas.js';
 import { toOrder, toTicket } from '../services/orders.js';
 
 export function ordersRouter(orders, idem) {
   const r = Router();
+  r.param('id', uuidParam('Commande'));
+  r.param('ticketId', uuidParam('Billet'));
 
   // validation du corps → recherche de la clé d'idempotence → service
   r.post('/orders', validateBody(OrderCreate), idem.begin, async (req, res) => {
@@ -36,8 +38,8 @@ export function ordersRouter(orders, idem) {
     res.json({ data: tickets.map(toTicket) });
   });
 
-  r.get('/tickets/:id', async (req, res) => {
-    res.json(toTicket(await orders.getTicket(req.params.id)));
+  r.get('/tickets/:ticketId', async (req, res) => {
+    res.json(toTicket(await orders.getTicket(req.params.ticketId)));
   });
 
   return r;

@@ -119,3 +119,13 @@ test('la création d\'une commande renvoie bien ses billets', async () => {
   const tickets = await (await send('GET', `/v1/orders/${created.id}/tickets`)).json();
   assert.deepEqual(tickets.data, created.tickets);
 });
+
+// Trouvé par Schemathesis (S6) : PostgreSQL répondait 500 à un texte contenant le caractère NUL.
+test('le caractère NUL est refusé avant d\'atteindre la base', async () => {
+  const res = await post('/v1/events', event({ title: 'Concert\u0000NUL' }));
+  assert.equal(res.status, 422);
+  assert.equal((await res.json()).errors[0].field, 'title');
+
+  assert.equal((await send('GET', '/v1/events?q=a%00b')).status, 422);
+  assert.equal((await send('GET', '/v1/events/ab%00cd')).status, 404);
+});

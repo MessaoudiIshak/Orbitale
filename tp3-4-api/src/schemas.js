@@ -4,13 +4,17 @@ import { decodeCursor } from './cursor.js';
 
 const isoDateTime = z.string().datetime({ offset: true, message: 'Date ISO 8601 attendue (ex. 2027-03-19T20:00:00Z)' });
 
+// S6 : PostgreSQL refuse le caractère NUL (\u0000) dans un texte (500 trouvé par Schemathesis).
+// Il est refusé dès la validation, en 422, quelle que soit la base ; le contrat l'exprime par un pattern.
+const withoutNul = (schema) => schema.regex(/^[^\u0000]*$/, { message: 'Le caractère NUL (\\u0000) est interdit' });
+
 // Exemple complet : la création d'un événement.
 // .strict() refuse tout champ que le contrat ne prévoit pas.
 export const EventCreate = z
   .object({
-    title: z.string().trim().min(3).max(120),
-    description: z.string().max(2000).nullable().optional(), // contrat : [string, 'null']
-    venue: z.string().trim().min(2).max(120),
+    title: withoutNul(z.string().trim().min(3).max(120)),
+    description: withoutNul(z.string().max(2000)).nullable().optional(), // contrat : [string, 'null']
+    venue: withoutNul(z.string().trim().min(2).max(120)),
     startsAt: isoDateTime,
     capacity: z.number().int().min(1).max(100_000),
     price: z.number().int().min(0).max(1_000_000), // en centimes
@@ -81,7 +85,7 @@ export const EventListQuery = z.object({
   status: z.enum(['draft', 'published', 'cancelled']).optional(),
   from: isoDateTime.optional(),
   to: isoDateTime.optional(),
-  q: z.string().min(1).max(60).optional(),
+  q: withoutNul(z.string().min(1).max(60)).optional(),
   sort: z.enum(['startsAt', '-startsAt']).default('startsAt'),
 });
 

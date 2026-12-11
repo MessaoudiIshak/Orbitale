@@ -1,6 +1,6 @@
 // Couche routes : traduit HTTP <-> appels de service. Aucune règle métier ici.
 import { Router } from 'express';
-import { validateBody, validateQuery } from '../middleware/validate.js';
+import { validateBody, validateQuery, uuidParam } from '../middleware/validate.js';
 import { EventListQuery } from '../schemas.js';
 import { eventVersions } from '../versions.js';
 import { Problem } from '../errors.js';
@@ -21,6 +21,7 @@ function requireIfMatch(req, res, next) {
 export function eventsRouter(events, version = 1) {
   const { create, patch, fromApi, toApi } = eventVersions[version];
   const r = Router();
+  r.param('id', uuidParam('Événement'));
 
   r.get('/', validateQuery(EventListQuery), async (req, res) => {
     const { cursor, ...filters } = req.validQuery; // limit, status, from, to, q, sort
