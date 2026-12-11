@@ -5,6 +5,7 @@ import { EventCreate, EventPatch, EventListQuery } from '../schemas.js';
 import { toEvent } from '../services/events.js';
 import { Problem } from '../errors.js';
 import { etagOf, listEtagOf, noneMatchHit, versionFromIfMatch } from '../etag.js';
+import { encodeCursor } from '../cursor.js';
 
 // Concurrence optimiste : une modification sans If-Match est refusée (RFC 6585, § 3).
 function requireIfMatch(req, res, next) {
@@ -18,11 +19,19 @@ export function eventsRouter(events) {
   const r = Router();
 
   r.get('/', validateQuery(EventListQuery), async (req, res) => {
-    const rows = await events.list();
-    const etag = listEtagOf(rows);
+    const { limit, cursor } = req.validQuery;
+    const { items, next } = await events.list({ limit, after: cursor });
+    const nextCursor = next ? encodeCursor(next) : null;
+    if (nextCursor) {
+      // Lien vers la page suivante (RFC 8288) : mêmes paramètres, nouveau curseur
+      const url = new URL(req.originalUrl, 'http://localhost');
+      url.searchParams.set('cursor', nextCursor);
+      res.links({ next: `${url.pathname}${url.search}` });
+    }
+    const etag = listEtagOf(items, nextCursor);
     res.set('ETag', etag);
     if (noneMatchHit(req.get('If-None-Match'), etag)) return res.status(304).end();
-    res.json({ data: rows.map(toEvent) });
+    res.json({ data: items.map(toEvent), page: { limit, nextCursor } });
   });
 
   r.get('/:id', async (req, res) => {

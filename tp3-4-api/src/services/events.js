@@ -39,8 +39,25 @@ export function toEvent(ev) {
 
 export function eventsService(db) {
   return {
-    async list() {
-      return db.all('SELECT * FROM events ORDER BY starts_at, id LIMIT 100');
+    // Pagination par curseur (S5). Le tri est total : starts_at puis id.
+    //   after : position { startsAt, id } du dernier élément de la page précédente
+    // Renvoie les éléments de la page et la position du dernier élément s'il reste une page (sinon null).
+    async list({ limit = 20, after } = {}) {
+      const where = [];
+      const params = [];
+      if (after) {
+        // strictement après (date, id) du curseur
+        where.push('(starts_at > ? OR (starts_at = ? AND id > ?))');
+        params.push(after.startsAt, after.startsAt, after.id);
+      }
+      // limit + 1 lignes : la ligne en trop indique qu'il reste une page, sans COUNT
+      const rows = await db.all(
+        `SELECT * FROM events ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY starts_at, id LIMIT ?`,
+        [...params, limit + 1],
+      );
+      const items = rows.slice(0, limit);
+      const last = items.at(-1);
+      return { items, next: rows.length > limit ? { startsAt: last.starts_at, id: last.id } : null };
     },
 
     async get(id) {

@@ -4,9 +4,13 @@ import { createHash } from 'node:crypto';
 
 export const etagOf = (ev) => `"ev-${ev.id}-v${ev.version}"`;
 
-// ETag d'une page de la liste : change dès qu'un événement de la page est créé, modifié ou supprimé.
-export const listEtagOf = (rows) =>
-  `"evs-${createHash('sha256').update(rows.map((ev) => `${ev.id}:${ev.version}`).join(',')).digest('hex').slice(0, 32)}"`;
+// ETag d'une page de la liste : change dès qu'un événement de la page est créé, modifié ou supprimé,
+// ou que le curseur de la page suivante change (S5 : il fait partie de la représentation).
+export const listEtagOf = (rows, nextCursor = null) =>
+  `"evs-${createHash('sha256')
+    .update(`${rows.map((ev) => `${ev.id}:${ev.version}`).join(',')}|${nextCursor ?? ''}`)
+    .digest('hex')
+    .slice(0, 32)}"`;
 
 // En-tête du type « "a", W/"b" » → ["\"a\"", "\"b\""]. Les ETag faibles (W/) sont acceptés pour
 // If-None-Match, qui se contente d'une comparaison faible (RFC 9110, § 13.1.2).

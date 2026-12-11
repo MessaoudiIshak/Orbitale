@@ -1,5 +1,6 @@
 // Schémas de validation Zod : ils doivent refléter ton contrat OpenAPI (components/schemas).
 import { z } from 'zod';
+import { decodeCursor } from './cursor.js';
 
 const isoDateTime = z.string().datetime({ offset: true, message: 'Date ISO 8601 attendue (ex. 2027-03-19T20:00:00Z)' });
 
@@ -37,6 +38,15 @@ export const EventListQuery = z.object({
     .string()
     .max(200)
     .regex(/^[A-Za-z0-9_-]+$/, { message: 'Curseur base64url attendu' })
+    // un curseur illisible donne lui aussi un 422 ; une fois décodé, il devient { startsAt, id }
+    .transform((text, ctx) => {
+      const position = decodeCursor(text);
+      if (!position) {
+        ctx.addIssue({ code: 'custom', message: 'Curseur illisible : reprends celui renvoyé dans page.nextCursor' });
+        return z.NEVER;
+      }
+      return position;
+    })
     .optional(),
   status: z.enum(['draft', 'published', 'cancelled']).optional(),
   from: isoDateTime.optional(),
