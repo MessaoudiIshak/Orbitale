@@ -1,7 +1,7 @@
 // Couche routes : traduit HTTP <-> appels de service. Aucune règle métier ici.
 import { Router } from 'express';
-import { validateBody } from '../middleware/validate.js';
-import { EventCreate, EventPatch } from '../schemas.js';
+import { validateBody, validateQuery } from '../middleware/validate.js';
+import { EventCreate, EventPatch, EventListQuery } from '../schemas.js';
 import { toEvent } from '../services/events.js';
 import { Problem } from '../errors.js';
 import { etagOf, listEtagOf, noneMatchHit, versionFromIfMatch } from '../etag.js';
@@ -17,7 +17,7 @@ function requireIfMatch(req, res, next) {
 export function eventsRouter(events) {
   const r = Router();
 
-  r.get('/', async (req, res) => {
+  r.get('/', validateQuery(EventListQuery), async (req, res) => {
     const rows = await events.list();
     const etag = listEtagOf(rows);
     res.set('ETag', etag);

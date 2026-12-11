@@ -29,6 +29,22 @@ export const EventPatch = z
   .strict()
   .refine((patch) => Object.keys(patch).length > 0, { message: 'Au moins un champ à modifier est attendu' });
 
+// S5 : paramètres de GET /v1/events. Ils arrivent sous forme de texte : z.coerce.number() pour limit.
+// Toute valeur invalide donne un 422 (voir validateQuery).
+export const EventListQuery = z.object({
+  limit: z.coerce.number().int().min(1).max(100).default(20), // taille de page bornée
+  cursor: z
+    .string()
+    .max(200)
+    .regex(/^[A-Za-z0-9_-]+$/, { message: 'Curseur base64url attendu' })
+    .optional(),
+  status: z.enum(['draft', 'published', 'cancelled']).optional(),
+  from: isoDateTime.optional(),
+  to: isoDateTime.optional(),
+  q: z.string().min(1).max(60).optional(),
+  sort: z.enum(['startsAt', '-startsAt']).default('startsAt'),
+});
+
 export const OrderCreate = z
   .object({
     eventId: z.uuid({ message: 'Identifiant UUID attendu' }),
