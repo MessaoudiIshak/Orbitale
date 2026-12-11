@@ -67,9 +67,11 @@ jobs:
       # À partir de S7 : récupérer un jeton et l'ajouter avec -H "Authorization: Bearer ..."
       # Vérifications et opération exclues : justifiées dans docs/schemathesis.md
       # (schemathesis.toml, lu depuis ce dossier, complète la configuration).
+      # Versions de l'analyse : une version plus récente de hypothesis casse hypothesis-jsonschema
       - name: Tests de contrat Schemathesis
         run: |
           pipx install schemathesis==4.4.4
+          pipx inject schemathesis hypothesis==6.141.1 hypothesis-jsonschema==0.23.1
           st run ../tp2-openapi/openapi.yaml --url http://localhost:3000 \
             --max-examples 50 \
             --exclude-checks positive_data_acceptance,missing_required_header,ensure_resource_availability \
