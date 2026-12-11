@@ -1,7 +1,8 @@
-# Contrat OpenAPI 3.1 de l'API Orbitale (TP S2 – Design-first, mis à jour en S5).
+# Contrat OpenAPI 3.1 de l'API Orbitale (TP S2 – Design-first, mis à jour en S5 et S6).
 # Auteur : MESSAOUDI Ishak
 # S5 : paramètres de liste, XML, v2 des événements et dépréciation de /v1/events.
 #      Le contrat v1 publié est figé dans openapi-v1.0.yaml.
+# S6 : codes 405, 412 et 428 (If-Match obligatoire sur PATCH) ; contrôlé par Schemathesis.
 # Vérification : npx --yes @stoplight/spectral-cli@6 lint openapi.yaml
 # Mock         : npx --yes @stoplight/prism-cli@5 mock openapi.yaml -p 4010
 # Ruptures     : docker run --rm -v "$PWD":/specs tufin/oasdiff breaking /specs/openapi-v1.0.yaml /specs/openapi.yaml
@@ -20,7 +21,10 @@ info:
     - les schémas d'écriture (`*Create`, `*Patch`) refusent tout champ inconnu
       (`additionalProperties: false`) et les champs calculés par le serveur sont en `readOnly` ;
     - les listes sont paginées par curseur : `page.nextCursor` et l'en-tête `Link` (`rel="next"`)
-      mènent à la page suivante.
+      mènent à la page suivante ;
+    - concurrence optimiste : un `PATCH` d'événement exige `If-Match` avec l'`ETag` lu (428 sans,
+      412 s'il est périmé) ;
+    - une méthode non prévue sur une ressource existante répond 405 avec l'en-tête `Allow`.
 
     Versions : la version est dans l'URI. `/v2/events` remplace `/v1/events` (`name` au lieu de `title`,
     `price` sous la forme `{ amount, currency }`) ; les deux versions sont deux vues des mêmes événements.
@@ -103,6 +107,7 @@ paths:
                   limit: 2
                   nextCursor: WyIyMDI3LTA2LTIxVDE5OjMwOjAwLjAwMFoiLCIwYjdkNGUyYS05MWMzLTRmNTgtOGU2YS0zYzVmMWQ5YjdhNDAiXQ
         '400': { $ref: '#/components/responses/BadRequest' }
+        '405': { $ref: '#/components/responses/MethodNotAllowed' }
         '422': { $ref: '#/components/responses/InvalidQuery' }
     post:
       tags: [Événements]
@@ -126,6 +131,7 @@ paths:
         '201':
           description: Événement créé
           headers:
+            ETag: { $ref: '#/components/headers/ETag' }
             Location: { $ref: '#/components/headers/Location' }
             Deprecation: { $ref: '#/components/headers/Deprecation' }
             Sunset: { $ref: '#/components/headers/Sunset' }
@@ -147,6 +153,7 @@ paths:
                 createdAt: '2026-11-20T10:00:00.000Z'
                 updatedAt: '2026-11-20T10:00:00.000Z'
         '400': { $ref: '#/components/responses/BadRequest' }
+        '405': { $ref: '#/components/responses/MethodNotAllowed' }
         '422': { $ref: '#/components/responses/Validation' }
 
   /v1/events/{eventId}:
@@ -165,6 +172,7 @@ paths:
         '200':
           description: L'événement demandé
           headers:
+            ETag: { $ref: '#/components/headers/ETag' }
             Deprecation: { $ref: '#/components/headers/Deprecation' }
             Sunset: { $ref: '#/components/headers/Sunset' }
             Link: { $ref: '#/components/headers/SuccessorLink' }
@@ -188,6 +196,7 @@ paths:
                 updatedAt: '2026-11-20T10:00:00.000Z'
         '400': { $ref: '#/components/responses/BadRequest' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '405': { $ref: '#/components/responses/MethodNotAllowed' }
         '406': { $ref: '#/components/responses/NotAcceptable' }
     patch:
       tags: [Événements]
@@ -199,6 +208,8 @@ paths:
         Seuls les champs envoyés sont modifiés. Passer `status` à `cancelled` annule l'événement.
         Erreur 409 si l'événement est déjà annulé ou si la nouvelle capacité est inférieure
         au nombre de billets déjà vendus.
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
       requestBody:
         required: true
         content:
@@ -211,6 +222,7 @@ paths:
         '200':
           description: L'événement modifié
           headers:
+            ETag: { $ref: '#/components/headers/ETag' }
             Deprecation: { $ref: '#/components/headers/Deprecation' }
             Sunset: { $ref: '#/components/headers/Sunset' }
             Link: { $ref: '#/components/headers/SuccessorLink' }
@@ -232,8 +244,11 @@ paths:
                 updatedAt: '2026-12-10T08:30:00.000Z'
         '400': { $ref: '#/components/responses/BadRequest' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '405': { $ref: '#/components/responses/MethodNotAllowed' }
         '409': { $ref: '#/components/responses/Conflict' }
+        '412': { $ref: '#/components/responses/PreconditionFailed' }
         '422': { $ref: '#/components/responses/Validation' }
+        '428': { $ref: '#/components/responses/PreconditionRequired' }
     delete:
       tags: [Événements]
       operationId: deleteEvent
@@ -253,6 +268,7 @@ paths:
             Link: { $ref: '#/components/headers/SuccessorLink' }
         '400': { $ref: '#/components/responses/BadRequest' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '405': { $ref: '#/components/responses/MethodNotAllowed' }
         '409': { $ref: '#/components/responses/Conflict' }
 
   /v2/events:
@@ -307,6 +323,7 @@ paths:
                   limit: 2
                   nextCursor: WyIyMDI3LTA2LTIxVDE5OjMwOjAwLjAwMFoiLCIwYjdkNGUyYS05MWMzLTRmNTgtOGU2YS0zYzVmMWQ5YjdhNDAiXQ
         '400': { $ref: '#/components/responses/BadRequest' }
+        '405': { $ref: '#/components/responses/MethodNotAllowed' }
         '422': { $ref: '#/components/responses/InvalidQuery' }
     post:
       tags: [Événements (v2)]
@@ -328,6 +345,7 @@ paths:
         '201':
           description: Événement créé
           headers:
+            ETag: { $ref: '#/components/headers/ETag' }
             Location: { $ref: '#/components/headers/LocationV2' }
           content:
             application/json:
@@ -345,6 +363,7 @@ paths:
                 updatedAt: '2026-11-20T10:00:00.000Z'
                 price: { amount: 3900, currency: EUR }
         '400': { $ref: '#/components/responses/BadRequest' }
+        '405': { $ref: '#/components/responses/MethodNotAllowed' }
         '422': { $ref: '#/components/responses/Validation' }
 
   /v2/events/{eventId}:
@@ -360,6 +379,8 @@ paths:
       responses:
         '200':
           description: L'événement demandé
+          headers:
+            ETag: { $ref: '#/components/headers/ETag' }
           content:
             application/xml:
               schema: { $ref: '#/components/schemas/EventV2' }
@@ -379,6 +400,7 @@ paths:
                 price: { amount: 3900, currency: EUR }
         '400': { $ref: '#/components/responses/BadRequest' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '405': { $ref: '#/components/responses/MethodNotAllowed' }
         '406': { $ref: '#/components/responses/NotAcceptable' }
     patch:
       tags: [Événements (v2)]
@@ -388,6 +410,8 @@ paths:
         Seuls les champs envoyés sont modifiés. Passer `status` à `cancelled` annule l'événement.
         Erreur 409 si l'événement est déjà annulé ou si la nouvelle capacité est inférieure
         au nombre de billets déjà vendus.
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
       requestBody:
         required: true
         content:
@@ -399,6 +423,8 @@ paths:
       responses:
         '200':
           description: L'événement modifié
+          headers:
+            ETag: { $ref: '#/components/headers/ETag' }
           content:
             application/json:
               schema: { $ref: '#/components/schemas/EventV2' }
@@ -416,8 +442,11 @@ paths:
                 price: { amount: 4500, currency: EUR }
         '400': { $ref: '#/components/responses/BadRequest' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '405': { $ref: '#/components/responses/MethodNotAllowed' }
         '409': { $ref: '#/components/responses/Conflict' }
+        '412': { $ref: '#/components/responses/PreconditionFailed' }
         '422': { $ref: '#/components/responses/Validation' }
+        '428': { $ref: '#/components/responses/PreconditionRequired' }
     delete:
       tags: [Événements (v2)]
       operationId: deleteEventV2
@@ -431,6 +460,7 @@ paths:
           description: Événement supprimé (pas de contenu)
         '400': { $ref: '#/components/responses/BadRequest' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '405': { $ref: '#/components/responses/MethodNotAllowed' }
         '409': { $ref: '#/components/responses/Conflict' }
 
   /v1/orders:
@@ -485,6 +515,7 @@ paths:
                 createdAt: '2026-12-10T09:00:00.000Z'
         '400': { $ref: '#/components/responses/BadRequest' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '405': { $ref: '#/components/responses/MethodNotAllowed' }
         '409': { $ref: '#/components/responses/Conflict' }
         '422': { $ref: '#/components/responses/Validation' }
 
@@ -525,6 +556,7 @@ paths:
                 createdAt: '2026-12-10T09:00:00.000Z'
         '400': { $ref: '#/components/responses/BadRequest' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '405': { $ref: '#/components/responses/MethodNotAllowed' }
 
   /v1/orders/{orderId}/tickets:
     parameters:
@@ -555,6 +587,7 @@ paths:
                     usedAt: null
         '400': { $ref: '#/components/responses/BadRequest' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '405': { $ref: '#/components/responses/MethodNotAllowed' }
 
   /v1/tickets/{ticketId}:
     parameters:
@@ -578,6 +611,7 @@ paths:
                 usedAt: null
         '400': { $ref: '#/components/responses/BadRequest' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '405': { $ref: '#/components/responses/MethodNotAllowed' }
     patch:
       tags: [Billets]
       operationId: updateTicket
@@ -607,6 +641,7 @@ paths:
                 usedAt: '2027-03-19T19:42:10.000Z'
         '400': { $ref: '#/components/responses/BadRequest' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '405': { $ref: '#/components/responses/MethodNotAllowed' }
         '409': { $ref: '#/components/responses/Conflict' }
         '422': { $ref: '#/components/responses/Validation' }
 
@@ -666,6 +701,12 @@ components:
       required: false
       description: Recherche dans le titre (`name` en v2), insensible à la casse ; % et _ n'y sont pas des jokers
       schema: { type: string, minLength: 1, maxLength: 60, example: jazz }
+    IfMatch:
+      name: If-Match
+      in: header
+      required: true
+      description: ETag lu lors du dernier GET (concurrence optimiste). Absent → 428, périmé → 412.
+      schema: { type: string, example: '"ev-6f1c2b8e-4f3a-4e8b-9a51-2d7c0f9e1a23-v3"' }
     Sort:
       name: sort
       in: query
@@ -750,6 +791,46 @@ components:
             detail: 'Formats disponibles : application/json, application/xml'
             instance: /v2/events/6f1c2b8e-4f3a-4e8b-9a51-2d7c0f9e1a23
 
+    MethodNotAllowed:
+      description: Méthode non prévue sur cette ressource ; l'en-tête Allow liste les méthodes possibles
+      headers:
+        Allow: { $ref: '#/components/headers/Allow' }
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+          example:
+            type: https://api.orbitale.test/problems/method-not-allowed
+            title: Méthode non autorisée
+            status: 405
+            detail: 'Méthodes possibles : GET, POST'
+            instance: /v1/events
+    PreconditionFailed:
+      description: |
+        L'ETag envoyé dans If-Match n'est plus celui de l'événement : il a été modifié entre-temps.
+        L'en-tête ETag porte la version courante.
+      headers:
+        ETag: { $ref: '#/components/headers/ETag' }
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+          example:
+            type: https://api.orbitale.test/problems/stale-version
+            title: Version périmée
+            status: 412
+            detail: "L'événement a été modifié entre-temps : relis-le puis renvoie ta modification avec le nouvel ETag"
+            instance: /v2/events/6f1c2b8e-4f3a-4e8b-9a51-2d7c0f9e1a23
+    PreconditionRequired:
+      description: Modification sans If-Match (RFC 6585, § 3)
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+          example:
+            type: https://api.orbitale.test/problems/precondition-required
+            title: Précondition requise
+            status: 428
+            detail: "Envoie l'en-tête If-Match avec l'ETag lu lors du dernier GET"
+            instance: /v2/events/6f1c2b8e-4f3a-4e8b-9a51-2d7c0f9e1a23
+
   headers:
     Location:
       description: URI de la ressource créée
@@ -771,6 +852,12 @@ components:
         Version qui remplace celle-ci (RFC 8288, `rel="successor-version"`) et, sur une liste
         qui a une page suivante, le lien `rel="next"`
       schema: { type: string, example: '</v2/events>; rel="successor-version"' }
+    ETag:
+      description: Version de l'événement, à renvoyer dans If-Match pour le modifier
+      schema: { type: string, example: '"ev-6f1c2b8e-4f3a-4e8b-9a51-2d7c0f9e1a23-v3"' }
+    Allow:
+      description: Méthodes prévues sur la ressource
+      schema: { type: string, example: 'GET, POST' }
     NextLink:
       description: Lien vers la page suivante (RFC 8288), absent sur la dernière page
       schema: { type: string, example: '</v2/events?limit=2&cursor=WyIyMDI3LTA2LTIx...>; rel="next"' }
