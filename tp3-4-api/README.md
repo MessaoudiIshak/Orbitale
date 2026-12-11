@@ -123,4 +123,5 @@ Les vérifications et l'opération exclues sont justifiées dans [`docs/schemath
 - S6 :
   - mêmes résultats sur PostgreSQL et sur SQLite : `run-all.mjs` **40/40**, concurrence sans survente, Newman **16/16** assertions, Schemathesis **aucun échec, aucune erreur `500`** ;
   - `npm test` : **8/8** en moins d'une seconde (les 6 tests demandés, plus 2 pour des défauts trouvés par Schemathesis) ;
-  - pipeline GitHub Actions vert : https://github.com/MessaoudiIshak/Orbitale/actions
+  - pipeline GitHub Actions vert : https://github.com/MessaoudiIshak/Orbitale/actions ;
+  - bonus : couverture de `npm test` 80,8 % des lignes ([`docs/couverture.md`](docs/couverture.md)), lien OpenAPI pour la phase stateful, et branche `main` protégée sur GitHub : une fusion exige que les deux jobs de la CI (« Contrat OpenAPI », « Tests et recette ») soient verts.
