@@ -19,8 +19,9 @@ export function eventsRouter(events) {
   const r = Router();
 
   r.get('/', validateQuery(EventListQuery), async (req, res) => {
-    const { limit, cursor } = req.validQuery;
-    const { items, next } = await events.list({ limit, after: cursor });
+    const { cursor, ...filters } = req.validQuery; // limit, status, from, to, q, sort
+    const { items, next } = await events.list({ ...filters, after: cursor });
+    const { limit } = filters;
     const nextCursor = next ? encodeCursor(next) : null;
     if (nextCursor) {
       // Lien vers la page suivante (RFC 8288) : mêmes paramètres, nouveau curseur

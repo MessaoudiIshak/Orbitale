@@ -4,6 +4,7 @@ import { notFound, conflict, staleVersion } from '../errors.js';
 
 const now = () => new Date().toISOString();
 const toUtc = (iso) => new Date(iso).toISOString(); // « 2027-03-19T21:00:00+01:00 » → « 2027-03-19T20:00:00.000Z »
+const escapeLike = (text) => text.replace(/[\\%_]/g, '\\$&'); // « 100% » cherche « 100% », pas « 100… »
 
 // Table de correspondance champ du contrat → colonne en base.
 // La requête UPDATE est construite à partir de cette table, jamais à partir des clés reçues :
@@ -41,18 +42,40 @@ export function eventsService(db) {
   return {
     // Pagination par curseur (S5). Le tri est total : starts_at puis id.
     //   after : position { startsAt, id } du dernier élément de la page précédente
+    //   status, from, to, q : filtres ; sort : 'startsAt' (croissant) ou '-startsAt' (décroissant)
     // Renvoie les éléments de la page et la position du dernier élément s'il reste une page (sinon null).
-    async list({ limit = 20, after } = {}) {
+    async list({ limit = 20, after, status, from, to, q, sort = 'startsAt' } = {}) {
+      const desc = sort === '-startsAt';
       const where = [];
       const params = [];
+      if (status) {
+        where.push('status = ?');
+        params.push(status);
+      }
+      // Les dates sont en UTC en base : from et to sont normalisés de la même façon avant de comparer
+      if (from) {
+        where.push('starts_at >= ?');
+        params.push(toUtc(from));
+      }
+      if (to) {
+        where.push('starts_at <= ?');
+        params.push(toUtc(to));
+      }
+      if (q) {
+        // Recherche insensible à la casse dans le titre ; % et _ de la saisie ne sont pas des jokers
+        where.push("LOWER(title) LIKE ? ESCAPE '\\'");
+        params.push(`%${escapeLike(q.toLowerCase())}%`);
+      }
       if (after) {
-        // strictement après (date, id) du curseur
-        where.push('(starts_at > ? OR (starts_at = ? AND id > ?))');
+        // strictement après (date, id) du curseur ; en tri décroissant, la condition s'inverse
+        const op = desc ? '<' : '>';
+        where.push(`(starts_at ${op} ? OR (starts_at = ? AND id ${op} ?))`);
         params.push(after.startsAt, after.startsAt, after.id);
       }
+      const dir = desc ? 'DESC' : 'ASC';
       // limit + 1 lignes : la ligne en trop indique qu'il reste une page, sans COUNT
       const rows = await db.all(
-        `SELECT * FROM events ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY starts_at, id LIMIT ?`,
+        `SELECT * FROM events ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY starts_at ${dir}, id ${dir} LIMIT ?`,
         [...params, limit + 1],
       );
       const items = rows.slice(0, limit);
