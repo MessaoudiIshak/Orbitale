@@ -49,6 +49,22 @@ export function sendProblem(res, req, problem) {
     });
 }
 
+// Requête HTTP illisible (S6, trouvé par Schemathesis) : un en-tête contenant un caractère de contrôle
+// est rejeté par l'analyseur HTTP de Node avant d'atteindre Express, avec un 400 sans corps.
+// On répond à la place un 400 au format Problem Details, comme le contrat l'annonce.
+export function rejectMalformedRequest(err, socket) {
+  if (err.code === 'ECONNRESET' || !socket.writable) return;
+  const [status, reason, detail] =
+    err.code === 'HPE_HEADER_OVERFLOW'
+      ? [431, 'Request Header Fields Too Large', 'Les en-têtes de la requête sont trop volumineux']
+      : [400, 'Bad Request', 'La requête HTTP est mal formée (en-tête invalide ?)'];
+  const body = JSON.stringify({ type: PROBLEM_BASE + 'malformed-request', title: 'Requête HTTP mal formée', status, detail });
+  socket.end(
+    `HTTP/1.1 ${status} ${reason}\r\nContent-Type: application/problem+json; charset=utf-8\r\n` +
+      `Content-Length: ${Buffer.byteLength(body)}\r\nConnection: close\r\n\r\n${body}`,
+  );
+}
+
 // Middleware Express de gestion centralisée des erreurs : aucune route ne formate ses erreurs elle-même.
 // eslint-disable-next-line no-unused-vars
 export function problemHandler(err, req, res, next) {
