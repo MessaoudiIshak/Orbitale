@@ -21,10 +21,40 @@ export const EventCreate = z
 
 // Modification partielle : tous les champs optionnels, « cancelled » autorisé,
 // champs inconnus refusés (.strict()) et corps vide refusé (contrat : minProperties: 1).
+const patchableStatus = z.enum(['draft', 'published', 'cancelled']);
+
 export const EventPatch = z
   .object({
     ...EventCreate.shape,
-    status: z.enum(['draft', 'published', 'cancelled']),
+    status: patchableStatus,
+  })
+  .partial()
+  .strict()
+  .refine((patch) => Object.keys(patch).length > 0, { message: 'Au moins un champ à modifier est attendu' });
+
+// S5 – v2 : title devient name et le prix devient un objet { amount, currency }.
+// Les autres champs reprennent les règles de la v1 : aucune règle n'est écrite deux fois.
+const { title, price, currency, ...eventFieldsV1 } = EventCreate.shape;
+
+export const Price = z
+  .object({
+    amount: price, // en centimes
+    currency: z.enum(['EUR']),
+  })
+  .strict();
+
+export const EventCreateV2 = z
+  .object({
+    name: title,
+    ...eventFieldsV1,
+    price: Price,
+  })
+  .strict();
+
+export const EventPatchV2 = z
+  .object({
+    ...EventCreateV2.shape,
+    status: patchableStatus,
   })
   .partial()
   .strict()
