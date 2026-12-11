@@ -12,11 +12,13 @@ pip install schemathesis
 
 ```bash
 st run ../tp2-openapi/openapi.yaml --url http://localhost:3000 --max-examples 50 \
-  --exclude-checks positive_data_acceptance,missing_required_header,ensure_resource_availability \
+  --exclude-checks positive_data_acceptance,missing_required_header,ensure_resource_availability,use_after_free \
   --exclude-operation-id updateTicket
 ```
 
-`st` lit aussi [`schemathesis.toml`](../schemathesis.toml) dans ce dossier (paramètres de requête inconnus, voir le point 16).
+`st` lit aussi [`schemathesis.toml`](../schemathesis.toml) dans ce dossier (paramètres de requête inconnus, voir le point 17).
+
+Versions de l'analyse : schemathesis 4.4.4, hypothesis 6.141.1, hypothesis-jsonschema 0.23.1. La CI les fixe : avec Python 3.14, pipx installait une version plus récente de hypothesis, incompatible avec hypothesis-jsonschema (`module 'hypothesis.internal.conjecture.utils' has no attribute 'many'`), et Schemathesis s'arrêtait sur 16 erreurs d'exécution avant d'avoir testé l'API.
 
 ## Résultat
 
@@ -26,6 +28,7 @@ st run ../tp2-openapi/openapi.yaml --url http://localhost:3000 --max-examples 50
 | Après corrections, toutes vérifications actives | PostgreSQL | 12 échecs, tous analysés ci-dessous |
 | Commande ci-dessus (exclusions justifiées), trois fois de suite | PostgreSQL | **No issues found**, aucune erreur `500` |
 | Commande ci-dessus | SQLite | **No issues found** (2247 cas générés) |
+| Premier passage dans la CI | PostgreSQL | 1 échec, *Use after free* (point 15), puis **vert** une fois la vérification désactivée |
 
 Avertissements restants, sans échec :
 - les commandes et billets lus avec des identifiants générés au hasard répondent `404`, ce qui est normal ;
@@ -61,13 +64,14 @@ Avertissements restants, sans échec :
 | 12 | *Missing header not rejected* : `PATCH` sans `If-Match` → `428`, Schemathesis attend `406` | `428 Precondition Required` est le code prévu par la RFC 6585 (§ 3) pour une précondition manquante (support, § 5.3). Le contrat le documente. | **Faux positif** : `missing_required_header` désactivée. |
 | 13 | `PATCH` avec un `If-Match` généré → `412` (ou `428` pour un en-tête vide) | Un ETag doit être celui que le serveur a renvoyé pour la version courante de l'événement ; une valeur inventée est forcément périmée. | **Faux positif** : `positive_data_acceptance`. |
 | 14 | *Resource is not available after creation* : `GET /v1/events/{id}` → `404` juste après `POST /v1/events` | La phase *stateful* a supprimé l'événement entre-temps par `DELETE /v2/events/{id}`. La v1 et la v2 sont deux vues des mêmes événements (S5) : un événement supprimé en v2 l'est aussi en v1. Reproduit à la main : `POST` v1 → `GET` v1 `200` → `DELETE` v2 `204` → `GET` v1 `404`. | **Faux positif** : `ensure_resource_availability` désactivée. |
+| 15 | *Use after free* (apparu dans la CI) : `GET /v2/events/{id}` → `200` après `DELETE /v2/events/{id}` | L'événement avait des commandes (`remaining: 98` sur 100) : le `DELETE` a été refusé en `409` (`event-has-orders`, règle de S3), l'événement existe donc toujours. La vérification de Schemathesis 4.4.4 ne regarde pas le statut du `DELETE` lui-même mais celui de l'étape précédente (la liste qui a fourni l'identifiant, `200`). Reproduit à la main : `POST` événement → `POST` commande `201` → `DELETE` v2 `409` → `GET` v2 `200`. | **Faux positif** : `use_after_free` désactivée. |
 
 ### Écarts assumés (hors vérifications)
 
 | # | Échec | Analyse | Décision |
 |---|---|---|---|
-| 15 | `PATCH /v1/tickets/{ticketId}` → `405` (*API rejected schema-compliant request*, *API accepted schema-violating request*) | Le compostage d'un billet est au contrat depuis S2 (design-first), mais aucun énoncé de S3 à S6 ne demande de l'implémenter. L'API le dit honnêtement : `405`, `Allow: GET`. | **Opération exclue** (`--exclude-operation-id updateTicket`) jusqu'à son implémentation ; le contrat la garde. |
-| 16 | `GET /v1/events?x-schemathesis-unknown-property=42` → `200` (*API accepted schema-violating request*) | Choix de S5 : la liste ignore les paramètres inconnus. Un client du contrat v1.0 qui envoie encore `?offset` n'est pas cassé (voir `../../tp2-openapi/docs/oasdiff.txt`). OpenAPI ne permet pas de déclarer « paramètres supplémentaires ignorés ». | **Génération désactivée** pour ce seul cas : `allow-extra-parameters = false` dans `schemathesis.toml`. Les autres données invalides de la liste (limit, curseur, dates…) restent vérifiées. |
+| 16 | `PATCH /v1/tickets/{ticketId}` → `405` (*API rejected schema-compliant request*, *API accepted schema-violating request*) | Le compostage d'un billet est au contrat depuis S2 (design-first), mais aucun énoncé de S3 à S6 ne demande de l'implémenter. L'API le dit honnêtement : `405`, `Allow: GET`. | **Opération exclue** (`--exclude-operation-id updateTicket`) jusqu'à son implémentation ; le contrat la garde. |
+| 17 | `GET /v1/events?x-schemathesis-unknown-property=42` → `200` (*API accepted schema-violating request*) | Choix de S5 : la liste ignore les paramètres inconnus. Un client du contrat v1.0 qui envoie encore `?offset` n'est pas cassé (voir `../../tp2-openapi/docs/oasdiff.txt`). OpenAPI ne permet pas de déclarer « paramètres supplémentaires ignorés ». | **Génération désactivée** pour ce seul cas : `allow-extra-parameters = false` dans `schemathesis.toml`. Les autres données invalides de la liste (limit, curseur, dates…) restent vérifiées. |
 
 ## Ce qui reste vérifié
 
@@ -76,4 +80,4 @@ Toutes les autres vérifications restent actives :
 - `status_code_conformance` et `content_type_conformance` ;
 - `response_headers_conformance` et `response_schema_conformance` ;
 - `negative_data_rejection` (données invalides refusées) ;
-- `unsupported_method` (`405`) et `use_after_free`.
+- `unsupported_method` (`405`).
