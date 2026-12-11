@@ -5,11 +5,15 @@ M2 Web services – séance 2 « Un contrat avant le code »
 
 Contrat OpenAPI 3.1 complet de l'API de billetterie **Orbitale** (événements, commandes, billets), validé par Spectral avec des règles maison, simulé avec Prism et documenté avec Swagger UI.
 
+> **Mis à jour en séance 5** : `openapi.yaml` décrit maintenant la v2 des événements (`/v2/events`), les paramètres de liste (pagination par curseur, filtres, tri) et le format XML, et marque les opérations `/v1/events` comme dépréciées. Le contrat v1 tel que livré en S2 est figé dans `openapi-v1.0.yaml` (et sous le tag `s2`). Les tableaux ci-dessous décrivent le livrable de S2 ; les choix de S5 sont dans [`../tp3-4-api/docs/notes_s5.md`](../tp3-4-api/docs/notes_s5.md).
+
 ## Contenu du dépôt
 
 | Fichier | Rôle |
 |---|---|
 | [`openapi.yaml`](openapi.yaml) | Le contrat OpenAPI 3.1 (lint : **0 erreur, 0 avertissement**) |
+| [`openapi-v1.0.yaml`](openapi-v1.0.yaml) | S5 : copie du contrat v1, référence pour oasdiff |
+| [`docs/oasdiff.txt`](docs/oasdiff.txt) | S5 : ruptures entre `openapi-v1.0.yaml` et `openapi.yaml` (oasdiff), commentées |
 | [`.spectral.yaml`](.spectral.yaml) | Ruleset Spectral : `spectral:oas`, les 2 règles fournies, la règle maison `orbitale-pas-de-verbe` et la règle bonus `orbitale-parametre-chemin-id` |
 | [`docs/mock.png`](docs/mock.png) | Capture des réponses du mock Prism (200, 422, 404, 201) |
 | [`docs/mock-tests.txt`](docs/mock-tests.txt) | Sortie complète des 9 tests `curl` contre le mock |
@@ -39,6 +43,10 @@ npx --yes @stoplight/prism-cli@5 mock openapi.yaml -p 4010
 
 ```bash
 ./scripts/test-mock.sh
+```
+
+```bash
+docker run --rm -v "$PWD":/specs tufin/oasdiff breaking /specs/openapi-v1.0.yaml /specs/openapi.yaml
 ```
 
 ```bash

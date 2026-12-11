@@ -14,6 +14,7 @@ Un dossier par séance de TP, dans l'ordre du cours :
 | S2 – Design-first avec OpenAPI | [`tp2-openapi/`](tp2-openapi) | Contrat OpenAPI 3.1, règles Spectral, mock Prism, client TypeScript généré (voir son [README](tp2-openapi/README.md)) |
 | S3 (TP 2A) – Du mock à la vraie API | [`tp3-4-api/`](tp3-4-api) | Implémentation Node.js du contrat : CRUD en couches routes → services → données, validation Zod, erreurs RFC 9457 (voir son [README](tp3-4-api/README.md)) |
 | S4 (TP 2B) – Robustesse HTTP | [`tp3-4-api/`](tp3-4-api) | Même code que S3, complété : ETag et `304`, concurrence optimiste (`If-Match`, `428`, `412`), `Idempotency-Key`, annulation de commande |
+| S5 – Collections et versioning | [`tp3-4-api/`](tp3-4-api) et [`tp2-openapi/`](tp2-openapi) | Pagination par curseur, filtres et tri, JSON ou XML (`406`), v2 des événements à côté de la v1 dépréciée ; contrat mis à jour, `openapi-v1.0.yaml` et sortie d'oasdiff dans `tp2-openapi/` (voir les [notes de S5](tp3-4-api/docs/notes_s5.md)) |
 
 Les commandes de chaque séance se lancent depuis son dossier (par exemple `cd tp2-openapi`).
 
